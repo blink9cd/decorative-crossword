@@ -2,7 +2,7 @@
   "files": {
     ".gitattributes": "sha256:41cabf61036eea9e0e50802ddf5c7a32cf120e7ed00c873b53cf71cb72594a2f",
     ".gitignore": "sha256:80b73fae99ab3443d9ffc2ab91b52bc4ec3efa2c7092c24d2d7ba48a90090066",
-    "CHANGELOG.md": "sha256:f90c14d22232490e59a5330acebf32d194db296b42c956b4c3fd10178b748404",
+    "CHANGELOG.md": "sha256:7a1354b9ce852b7a05dc6d109c73c399dd859cacf4f2eff984a684d36f18afe9",
     "KNOWN_TRADEOFFS.md": "sha256:f1bff37f20ae47ccba3074c701770d3277a1748efbf75e9ff953b03cf2cc5431",
     "LICENSE": "sha256:57c8ff33c9c0cfc3ef00e650a1cc910d7ee479a8bc509f6c9209a7c2a11399d6",
     "NOTICE": "sha256:327ceae4f0e5a0b8baa3c5cef657cc5bf1ed0d00964e056974dd774243224489",
@@ -10,7 +10,7 @@
     "decorative_crossword.py": "sha256:9bd662d2ee732bfb9f633b049017bbcafdf2424bcc7244412ab4b2cdadb2fb23",
     "property_strategies/property_strategies.py": "sha256:1a1961f13c5a04ab5c744fe03f3fd25407a5a5336bd8227ce391a1f9e31cb310",
     "property_strategies/test_property_strategies.py": "sha256:6591d231ac48cf2d3516377d0f5e2a434c980d718a773bea09a5020a9691d591",
-    "pyproject.toml": "sha256:d5e935012e1557b12697bfb6e0f0761f77fb3708d57f71a11403847318a3f1a9",
+    "pyproject.toml": "sha256:71aa65a6974927cac09f26f04e6b65dabadf9fac72972827472f72c3970b84db",
     "samples/README.md": "sha256:00f249b30d96ebb1e198b5b71a668c7f41343753acf54c5de5a9f97048b8afcb",
     "samples/absorbed_grid/bank.json": "sha256:79e5ebff5fe58dbddf222dcad263ba13f1a74f698f17b3bdb23472d5c10028d2",
     "samples/absorbed_grid/grid_source.json": "sha256:44f37055f94b210671d359f5f58020e8bad142c8115d83bd52d7e1c15aac51d9",
@@ -106,12 +106,12 @@
     "src/cw_symmetry.py": "sha256:4d02c990700de6acbc8ba9df619a05a5fd1ca8aa5f0b1a64d77655fab4709a05",
     "src/cw_text.py": "sha256:4d01621010b811a711e9fd280839c25bbe387c5f9408394fc57aafe0e25d9f19",
     "stdio_utf8/stdio_utf8.md": "sha256:a6b3c7d105ef8fbe77801699f749dc395391ffaac4d463571f1fb6f106a0143b",
-    "stdio_utf8/stdio_utf8.py": "sha256:0973c498aa0e29e1bcbecc10474ef809ee24e9874c282e544f45c7937280541c",
+    "stdio_utf8/stdio_utf8.py": "sha256:b7fde414e57e5c3bbff490d019fd900204955bce446db920bdd5a1b5cd137269",
     "stdio_utf8/test_stdio_utf8.py": "sha256:d56fc3fac8b193b381800ce3d5aee84b9736e47b2e5c10bc2a81ebd399dbd927",
     "stdio_utf8/tests/test_bootstrap.py": "sha256:8df7b2d3a0b604cf1415c0eed7957b9cbe584d5a5339aaa8cc329a537d3cfdb0",
     "stdio_utf8/tests/test_escaping.py": "sha256:883c4d8ecc5881b5c161cf0ab36f8b1e518c6b3f5e5d5fd90199adc5e08c194b",
-    "stdio_utf8/tests/test_spell_unsafe.py": "sha256:bf728bb6836c9e4dd1d6741939a3b191e6b6aff97b55581daf28676bc3eb94c8",
-    "stdio_utf8/tests/test_streams.py": "sha256:5e77f63ff2987ff6590536a2786eb8c8e7829aaa2b2bce6f5b0d11575b571509",
+    "stdio_utf8/tests/test_spell_unsafe.py": "sha256:c9a3f656c18fc2af1614690438d2ded876684c5fad50d7aab44667202186205f",
+    "stdio_utf8/tests/test_streams.py": "sha256:e07834597216cb63f95c56761d82ec0e91c06e235d46dc5fd9abd6a409e07bb9",
     "test_decorative_crossword.py": "sha256:ede3cf446486f96950f121130e364276aac8bd0467288ac4a241422ea04174c1",
     "tests/__init__.py": "sha256:230d79f239de24748dd3eb9b84003cf9808470d3985ea92a1ecf7df3654be792",
     "tests/cli_fixtures.py": "sha256:94dffe60805c68c1f0c5f2dcdcc198daa36c61f25a3c201498c8b9a3568767d9",
@@ -248,6 +248,6 @@
   },
   "name": "decorative-crossword",
   "schema": 1,
-  "source_commit": "ad80e48d65d556594bffb429759dd725b4640163",
-  "version": "0.1.4"
+  "source_commit": "1612cbb389e43abd31db8c7d547281f139b8f1d9",
+  "version": "0.1.5"
 }

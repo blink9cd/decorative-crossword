@@ -242,7 +242,7 @@ def place_word(rows: Sequence[str], word: str) -> Placement | None:
     shaded cells in.
     """
     cells = lettered_cells(rows)
-    if not word:
+    if not word or len(word) > len(cells):
         return None
     positions = _positions_for(cells, word)
     if positions is None:

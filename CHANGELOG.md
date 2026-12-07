@@ -2,6 +2,30 @@
 
 Notable changes to this project, newest first.
 
+## 0.1.6 - 2026-12-06
+
+### Fixed
+
+- `shade` now stops immediately when a candidate word is longer than the grid's lettered
+  cells, instead of building a search table for a word the grid can never spell.
+- Output path checks now refuse symlink loops, unsearchable parent directories, and
+  overlong file names as exit-2 diagnostics on Python 3.12 as well as newer releases, and
+  refuse two new output paths (such as `--out` and `--preview`) that differ only in case
+  on a case-insensitive filesystem.
+- `--help` and usage output now escape control characters, bidi controls, and lone
+  surrogates in the program name, preventing raw terminal sequences and `UnicodeEncodeError`
+  on strict UTF-8 stdout.
+- Bank and grid JSON parsing now refuses non-standard `NaN`, `Infinity`, and `-Infinity`
+  constants.
+- The bundled `stdio_utf8` bootstrap test treats pure pathlib `.parents` walks as lexical
+  rather than filesystem ancestor searches.
+
+### Documentation
+
+- `samples/README.md` points `absorbed_grid` at the `partial_grid` section above instead
+  of an unshipped heading, and quotes the `gaps` pattern list in the order the tool prints
+  it.
+
 ## 0.1.5 - 2026-11-17
 
 ### Changed

@@ -37,6 +37,7 @@ from __future__ import annotations
 import functools
 import json
 from collections.abc import Iterator
+from typing import NoReturn
 
 import cw_text
 
@@ -78,6 +79,13 @@ class RepeatedKeyError(ValueError):
     """
 
 
+def _reject_constant(token: str) -> NoReturn:
+    """Refuse non-standard JSON constants (`NaN`, `Infinity`, `-Infinity`)."""
+    raise ValueError(
+        f"non-standard JSON constant {cw_text.shown(token)} is not allowed"
+    )
+
+
 def loads(text: str) -> object:
     """`text` parsed as JSON, or ValueError saying why it cannot be used.
 
@@ -90,7 +98,9 @@ def loads(text: str) -> object:
     repeats: _Repeats = {}
     hook = functools.partial(_members, repeats)
     try:
-        payload: object = json.loads(text, object_pairs_hook=hook)
+        payload: object = json.loads(
+            text, object_pairs_hook=hook, parse_constant=_reject_constant
+        )
     except RecursionError as exc:
         raise ValueError(_TOO_DEEP) from exc
     if _deeper_than(payload, MAX_DEPTH):

@@ -475,7 +475,7 @@ them makes the entry `JANET`, which `grid_source.json` writes with the bank's cl
 down from the `J`, and the fill crossed both: `ON` and `ENID` across, `TO` down from the new `T`.
 
 **Without the flag, the same command keeps `JANE`.** Drop `--absorb-entries` and every source entry
-is held as its exact run, as *Starting from a partial grid* describes, and the fill returns one
+is held as its exact run, as `partial_grid` above describes, and the fill returns one
 letter fewer:
 
 ```text
@@ -697,9 +697,10 @@ because the operator's unit of work is the word they have to think of:
 
 ```text
 Needs one new answer - by pattern:
-  ?C - 3 gaps: (4, 0), (10, 4), (10, 5)
   ?U - 2 gaps: (1, 2), (6, 0)
   S? - 2 gaps: (1, 5), (2, 4)
+  ...
+  ?C - 3 gaps: (4, 0), (10, 4), (10, 5)
 ```
 
 Three separate blocked cells all want the same thing: a two-letter answer ending in C.

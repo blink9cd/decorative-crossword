@@ -18,6 +18,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import cw_config
 import cw_paths
@@ -213,6 +214,61 @@ class TestRefuseRepeatedInputs(unittest.TestCase):
             message = self.refusal((main, names, main, names))
             self.assertIn(f"twice, {main} and {main}", message)
             self.assertIn(f"twice, {names} and {names}", message)
+
+
+class TestPathEdgeCases(unittest.TestCase):
+    """Case-folding new outputs and filesystem errors on path checks."""
+
+    def test_new_outputs_differing_only_in_case_on_case_folding_fs(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            numeric = root / "123"
+            numeric.mkdir()
+            first = numeric / "OutFile.json"
+            second = numeric / "outfile.json"
+            # Probe the host filesystem directly: on a case-insensitive volume
+            # (macOS APFS default, Windows NTFS) the two new names alias and
+            # must be refused; on a case-sensitive volume they are distinct.
+            folds = cw_paths._case_folds(numeric)
+            self.assertEqual(cw_paths.same_file(first, second), folds)
+            if folds:
+                with self.assertRaises(cw_config.ConfigError):
+                    cw_paths.refuse_unusable_outputs(
+                        (("--out", first), ("--preview", second)), ()
+                    )
+
+    def test_case_folds_returns_false_at_filesystem_root(self) -> None:
+        root = Path(os.path.abspath(os.sep))
+        if os.path.normcase("A") != os.path.normcase("a"):  # pragma: only-on posix
+            self.assertFalse(cw_paths._case_folds(root))
+
+    def test_case_folds_returns_false_when_swapped_name_is_absent(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "sub"
+            target.mkdir()
+            with mock.patch("os.path.samefile", side_effect=FileNotFoundError):
+                self.assertFalse(cw_paths._case_folds(target))
+
+    def test_symlink_loop_is_refused_as_config_error(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            loop_a = root / "a"
+            loop_b = root / "b"
+            try:
+                loop_a.symlink_to(loop_b)
+                loop_b.symlink_to(loop_a)
+            except OSError:  # pragma: no cover - Windows without symlink privilege
+                self.skipTest("symlinks unavailable")
+            with self.assertRaises(cw_config.ConfigError) as caught:
+                cw_paths.refuse_unusable_outputs((("--out", loop_a),), ())
+            self.assertIn("cannot check --out", str(caught.exception))
+            self.assertTrue(cw_paths.same_file(loop_a, loop_a))
+            self.assertFalse(cw_paths.same_file(loop_a, loop_b))
+
+    def test_canonical_falls_back_when_resolve_raises_runtime_error(self) -> None:
+        path = Path("loop_entry")
+        with mock.patch.object(Path, "resolve", side_effect=RuntimeError("loop")):
+            self.assertEqual(cw_paths._canonical(path), Path(os.path.abspath(path)))
 
 
 if __name__ == "__main__":

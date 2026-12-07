@@ -18,7 +18,7 @@ import argparse
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, Protocol
 
 import cw_bank
 import cw_config
@@ -77,19 +77,33 @@ def refuse(tool: str, exc: Exception) -> int:
     return 2
 
 
+class _Writable(Protocol):
+    """Any text sink argparse can write a message to."""
+
+    def write(self, text: str, /) -> object:
+        """Write *text* to the sink."""
+
+
 class ArgumentParser(argparse.ArgumentParser):
-    """argparse's parser, with its error line escaped as `refuse` escapes one.
+    """argparse's parser, with its messages escaped as `refuse` escapes one.
 
     argparse quotes an argument as it was typed in some of its refusals (one
     it does not recognize, or an abbreviation matching more than one option),
-    so its error line could hand the terminal a control character or a bidi
-    control. A refusal that quotes with `repr` is escaped already.
+    and prints `self.prog` (from `sys.argv[0]`) in usage, help, and error lines.
+    Escaping every line of `_print_message` with `cw_text.visible` keeps control
+    characters, bidi controls, and lone surrogates from reaching a terminal raw
+    or raising `UnicodeEncodeError` on a strict UTF-8 stdout.
 
     Every subcommand's parser is one too, because `add_subparsers` builds each
     of its parent's class. The name stays argparse's, so the entry point still
     reads as the construction of an `ArgumentParser` to a reader, or a tool,
     looking for where the command line is built.
     """
+
+    def _print_message(self, message: str, file: _Writable | None = None) -> None:
+        """Write *message* with every line escaped for terminal safety."""
+        safe = "\n".join(cw_text.visible(line) for line in message.split("\n"))
+        super()._print_message(safe, file)
 
     def error(self, message: str) -> NoReturn:
         """Print the usage, then `prog: error:` and `message`, escaped.

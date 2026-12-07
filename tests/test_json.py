@@ -89,11 +89,14 @@ _GRID: dict[str, object] = {
 #: and `st.text()` on its own never draws it.
 _ANY_TEXT = st.text(st.characters())
 
-#: Every scalar a JSON document can hold. NaN is left out only because it is
-#: never equal to itself, which would fail the comparison for a reason that
-#: has nothing to do with keys.
+#: Every scalar a standard JSON document can hold. NaN and infinities are not
+#: RFC 8259 JSON and `cw_json.loads` refuses them.
 _SCALAR = st.one_of(
-    st.none(), st.booleans(), st.integers(), st.floats(allow_nan=False), _ANY_TEXT
+    st.none(),
+    st.booleans(),
+    st.integers(),
+    st.floats(allow_nan=False, allow_infinity=False),
+    _ANY_TEXT,
 )
 
 #: JSON values of every shape. `max_leaves` keeps them far shallower than
@@ -235,6 +238,13 @@ class TestCeiling(unittest.TestCase):
         depth = cw_json.MAX_DEPTH + 1
         with self.assertRaises(ValueError):
             cw_json.loads('{"a": ' * depth + "0" + "}" * depth)
+
+    def test_non_standard_constants_are_refused(self) -> None:
+        for token in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(token=token):
+                with self.assertRaises(ValueError) as caught:
+                    cw_json.loads(f'{{"x": {token}}}')
+                self.assertIn(token, str(caught.exception))
 
 
 class TestDepthCost(unittest.TestCase):

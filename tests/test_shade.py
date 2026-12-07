@@ -394,5 +394,12 @@ class TestLoadWordList(unittest.TestCase):
             cw_shade.load_word_list(path)
 
 
+class TestPlaceWordLengthBound(unittest.TestCase):
+    """A word longer than the grid's lettered cells cannot be placed."""
+
+    def test_word_longer_than_lettered_cells_returns_none(self) -> None:
+        self.assertIsNone(cw_shade.place_word(("AAA",), "AAAA"))
+
+
 if __name__ == "__main__":
     unittest.main()

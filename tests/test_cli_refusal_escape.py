@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import decorative_crossword
 from tests import cli_fixtures
@@ -113,3 +114,16 @@ class TestAMalformedCommandLine(cli_fixtures.QuietCase):
             said.endswith(": error: unrecognized arguments: stray\\udcffname\n"),
             said,
         )
+
+    def test_help_escapes_unsafe_characters_and_surrogates_in_prog(self) -> None:
+        dirty_prog = f"prog\x1b]0;title\x07{_OVERRIDE}\udcff"
+        with mock.patch.object(sys, "argv", [dirty_prog, "--help"]):
+            with self.assertRaises(SystemExit) as caught:
+                decorative_crossword.main(["--help"])
+        self.assertEqual(caught.exception.code, 0)
+        self.assertNotIn("\x1b", self.printed)
+        self.assertNotIn(_OVERRIDE, self.printed)
+        self.assertNotIn("\udcff", self.printed)
+        self.assertIn("\\x1b]0;title\\x07", self.printed)
+        self.assertIn(_OVERRIDE_SHOWN, self.printed)
+        self.assertIn("\\udcff", self.printed)

@@ -25,6 +25,7 @@ the operator's path.
 from __future__ import annotations
 
 import os
+import stat
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -32,6 +33,40 @@ import cw_config
 
 #: A command line's path flags, as (flag, path) pairs; None is a flag not given.
 FlagPaths = Sequence[tuple[str, Path | None]]
+
+
+def _canonical(path: Path) -> Path:
+    """`path` resolved when the filesystem permits, else its lexical absolute path.
+
+    `Path.resolve()` raises `RuntimeError` on a symlink loop on Python 3.12 and
+    `OSError` on an unsearchable ancestor; falling back to `os.path.abspath`
+    keeps identity comparison from crashing before the refusal path runs.
+    """
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return Path(os.path.abspath(path))
+
+
+def _case_folds(directory: Path) -> bool:
+    """Whether `directory`'s filesystem folds filename case.
+
+    On a platform whose `os.path.normcase` folds case (Windows), that answers
+    directly. Elsewhere, walks up to the first path component that holds a cased
+    letter and asks the filesystem whether its case-swapped spelling names the
+    same inode.
+    """
+    if os.path.normcase("A") == os.path.normcase("a"):  # pragma: only-on win32
+        return True
+    current = directory
+    while current.name and current.name.swapcase() == current.name:
+        current = current.parent
+    if not current.name:
+        return False
+    try:
+        return os.path.samefile(current, current.with_name(current.name.swapcase()))
+    except OSError:
+        return False
 
 
 def same_file(path: Path, other: Path) -> bool:
@@ -45,25 +80,46 @@ def same_file(path: Path, other: Path) -> bool:
     opens `bank.json` itself.
 
     Where either is missing there is no file identity to read, so the resolved
-    spellings are compared. An output that does not exist yet cannot be an
-    existing input; an input that does not exist is still named as that
-    output's target, because this check runs before that input is read.
+    spellings are compared, folding the final name when both sit in the same
+    directory on a case-insensitive filesystem: two new outputs such as
+    `OutFile` and `outfile` would otherwise pass this check and overwrite each
+    other when written.
     """
-    if path.exists() and other.exists():
+    try:
         return os.path.samefile(path, other)
-    return path.resolve() == other.resolve()
+    except OSError:
+        pass
+    first = _canonical(path)
+    second = _canonical(other)
+    if first == second:
+        return True
+    return (
+        first.parent == second.parent
+        and first.name.casefold() == second.name.casefold()
+        and _case_folds(first.parent)
+    )
 
 
 def _location_fault(flag: str, path: Path) -> str | None:
     """Why no file can be written at `path`, or None when one can.
 
-    `is_dir` on the parent rather than `exists`: a parent that is a file is no
-    directory either, and the sentence stays true of it.
+    Uses `os.stat` directly so a symlink loop, an unsearchable parent directory,
+    or an overlong file name becomes a clean refusal on every supported Python
+    version rather than an unhandled `OSError` on 3.12 or a late write failure
+    after a search.
     """
-    if path.is_dir():
-        return f"{flag} names a directory, {path}: give the path of a file to write"
-    if not path.parent.is_dir():
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        if not path.parent.is_dir():
+            return f"{flag} {path} is in a directory that does not exist: {path.parent}"
+        return None
+    except NotADirectoryError:
         return f"{flag} {path} is in a directory that does not exist: {path.parent}"
+    except OSError as exc:
+        return f"cannot check {flag} {path}: {exc}"
+    if stat.S_ISDIR(info.st_mode):
+        return f"{flag} names a directory, {path}: give the path of a file to write"
     return None
 
 

@@ -3,7 +3,7 @@
 A third-party import is one from neither the standard library nor the project's
 own code. The tool itself makes none, so `[project].dependencies` is empty by
 design, and one in the files it runs from, its entry point, the vendored library
-beside it and the modules under `src/`, fails this suite even when it is pinned.
+beside it, and the modules under `src/`, fails this suite even when it is pinned.
 Own code, for those files, is only the tool's modules, that library, and the
 libraries it finds by an upward search, so a
 test helper is third-party there too, and the tool cannot reach a library

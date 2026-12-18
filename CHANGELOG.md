@@ -2,6 +2,26 @@
 
 Notable changes to this project, newest first.
 
+## 0.2.0 - 2026-12-17
+
+### Added
+
+- An optional Mac app, under `app/`: one window that edits a crossword project (its mask,
+  banks, pinned answers, and settings) and runs `fill`, `gaps`, `shade`, and `preview` for
+  it, showing each round's SVG. You build it from source, it is signed with a certificate
+  from your own keychain, a self-signed one included, and it installs with the two
+  commands the README gives, a check-manifest run and then install-app. It needs macOS 14 or
+  later and Swift (a pre-rendered `AppIcon.icns` ships beside its SVGs, so Inkscape is only
+  needed when regenerating the icon). It writes only inside the project folder you open, lets
+  you edit `.json` word banks stored inside that folder in place (with Save/Revert, schema
+  validation, and atomic writes) while keeping external/shared banks read-only, and makes no
+  product but the SVG. The README's
+  "Mac app (optional)" section has the details.
+- The libraries the app is built with, each in its own folder at the repository root with
+  its own tests: `page_app_kit` (the app kit and its Swift package), `menubar_kit` (the
+  Swift process runner it uses), `signed_app`, `swift_gate`, and the smaller libraries
+  those import, plus `loopback_site`, which serves the page to its browser checks.
+
 ## 0.1.6 - 2026-12-06
 
 ### Fixed
@@ -85,7 +105,7 @@ Notable changes to this project, newest first.
 
 ### Fixed
 
-- `--help` for `preview`, `shade` and `gaps` now names both ways those commands refuse a
+- `--help` for `preview`, `shade`, and `gaps` now names both ways those commands refuse a
   grid file (exit 2): a grid wider or taller than 25 cells, and one whose theme label or
   summary holds a character a bank refuses. The commands always refused both; the help
   text left them out.

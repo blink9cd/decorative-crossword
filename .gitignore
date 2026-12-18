@@ -11,3 +11,10 @@ htmlcov/
 # `pip install '.[test]'` builds in place, leaving these beside the sources.
 build/
 *.egg-info/
+# SwiftPM build output and its per-package state, beside the two Swift packages
+# (page_app_kit/app and menubar_kit/swift).
+.build/
+.swiftpm/
+# The page's packages, installed by `npm ci` in app/web. No trailing slash, so a symlink
+# named node_modules is ignored too: to git a symlink is a file, not a folder.
+node_modules

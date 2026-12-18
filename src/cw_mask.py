@@ -192,6 +192,19 @@ def _cells(
     return frozenset(found)
 
 
+def oversize_reason(name: str, rows: int, cols: int) -> str | None:
+    """The refusal for a `rows` x `cols` picture in mask file `name`, or None within the cap.
+
+    One sentence for every reader that judges a picture's size, so the app's
+    backend, which measures a ragged picture by its widest row, words it as
+    the CLI does.
+    """
+    too_big = cw_grid.oversize(rows, cols)
+    if too_big is None:
+        return None
+    return f"mask file {name} draws a {rows}x{cols} grid, {too_big}"
+
+
 # fuzz-target
 def parse_mask(text: str, name: str) -> Mask:
     """The picture `text` draws, or raise MaskError naming `name` and the line.
@@ -213,9 +226,9 @@ def parse_mask(text: str, name: str) -> Mask:
         )
     cols = len(rows[0][1])
     # Before `_cells`, so an oversize picture costs no work per cell.
-    too_big = cw_grid.oversize(len(rows), cols)
-    if too_big is not None:
-        raise MaskError(f"mask file {name} draws a {len(rows)}x{cols} grid, {too_big}")
+    reason = oversize_reason(name, len(rows), cols)
+    if reason is not None:
+        raise MaskError(reason)
     cells = _cells(name, rows, cols)
     if len(cells) == len(rows) * cols:
         raise MaskError(

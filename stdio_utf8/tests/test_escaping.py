@@ -15,7 +15,6 @@ import contextlib
 import io
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -23,8 +22,12 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# A sibling tool sits one level above the folder the bootstrap above reaches, so it
+# needs its own insert.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bounded_run"))
 
 import stdio_utf8  # noqa: E402 - import follows the sys.path bootstrap above
+import bounded_run  # noqa: E402 - reached by its own insert above
 
 #: A generous ceiling for the black-box child: a hung CLI must fail this suite
 #: rather than hang it, because unattended runs have no one to notice a hang.
@@ -238,23 +241,10 @@ class TestEscapingEndToEnd(unittest.TestCase):
     ) -> subprocess.CompletedProcess[bytes]:
         """Run the tool as *prog*, with *argv*; a surrogate in either is the byte 0xFF."""
         folder = str(Path(stdio_utf8.__file__).resolve().parent)
-        command = [sys.executable, "-c", self.PROGRAM, folder, kind, prog, *argv]
-        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-            # Files, not pipes: nothing for a grandchild to hold open, so the timeout
-            # binds.
-            done = subprocess.run(  # reliability: ignore[RL005] file sinks, no pipe
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=out,
-                stderr=err,
-                timeout=_SUBPROCESS_TIMEOUT,
-                check=False,
-            )
-            out.seek(0)
-            err.seek(0)
-            return subprocess.CompletedProcess(
-                command, done.returncode, out.read(), err.read()
-            )
+        return bounded_run.run_bounded_bytes(
+            [sys.executable, "-c", self.PROGRAM, folder, kind, prog, *argv],
+            timeout=_SUBPROCESS_TIMEOUT,
+        )
 
     def test_a_plain_parser_refuses_a_mistyped_argument_escaped(self) -> None:
         """argparse's error goes to stderr, which escapes it: exit 2, not a traceback."""

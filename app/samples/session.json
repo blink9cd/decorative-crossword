@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "banks": [
+    "../../samples/heart_mask/bank.json"
+  ],
+  "mask": [
+    "XX..XXX..XX",
+    "X.........X",
+    "X.........X",
+    "X.........X",
+    "XX.......XX",
+    "XXX.....XXX",
+    "XXXX...XXXX",
+    "XXXXX.XXXXX"
+  ],
+  "pins": [
+    {
+      "answer": "PROMISE",
+      "row": 1,
+      "col": 5,
+      "dir": "down"
+    },
+    {
+      "answer": "ROSE",
+      "row": null,
+      "col": null,
+      "dir": null
+    }
+  ],
+  "fill": {
+    "seed": 1,
+    "rows": null,
+    "cols": null,
+    "min_blocked": 30.0,
+    "max_blocked": 45.0,
+    "min_themes": 3,
+    "min_entries_per_theme": 3,
+    "time_budget": 30.0,
+    "max_steps": 0,
+    "max_two_letter": null,
+    "look_ahead": 500,
+    "prefer": [],
+    "prefer_symmetry": null,
+    "island_letters": null,
+    "phrases": [],
+    "excluded_terms": null,
+    "absorb_entries": false,
+    "empty_blocks": false
+  },
+  "gaps": {
+    "words": [],
+    "phrases": [],
+    "include_absorbing": false,
+    "top": 25,
+    "cell": 48,
+    "empty_blocks": false
+  },
+  "shade": {
+    "words": null,
+    "word": null,
+    "exclude_grid_answers": false,
+    "min_length": 5,
+    "top": 25,
+    "cell": 48,
+    "empty_blocks": false
+  },
+  "preview": {
+    "cell": 48,
+    "empty_blocks": false,
+    "features": []
+  },
+  "current_round": 0
+}

@@ -126,7 +126,7 @@ class TestPlaceWord(unittest.TestCase):
         self.assertIsNone(cw_shade.place_word(ONE_ROW, ""))
 
     def test_letters_out_of_order_cannot_be_placed(self) -> None:
-        """Reading order is the whole constraint: NEDDIH is HIDDEN backwards."""
+        """Reading order is the whole constraint: NEDDIH is HIDDEN backward."""
         self.assertIsNone(cw_shade.place_word(ONE_ROW, "NEDDIH"))
 
     def test_the_chosen_cells_spell_the_word_in_reading_order(self) -> None:

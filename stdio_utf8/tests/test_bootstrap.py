@@ -1,8 +1,10 @@
-"""Grouped suite: this project's sys.path bootstrap never reaches above its own root.
+"""Grouped suite: this project's sys.path bootstraps never reach above its own root.
 
 The entry point puts this library on ``sys.path`` from one fixed place: the
 ``stdio_utf8/`` folder beside it at the project root, derived from its own ``__file__``
-and appended. Nothing here searches the ancestors, so no folder above a checkout can be
+and appended. The Dock app's entry, its backend, and every shared library they import do
+the same for each library they need: each sits in a folder of its own name directly
+under the root. Nothing here searches the ancestors, so no folder above a checkout can be
 imported in place of the real one, and a missing copy fails at the import. The entry
 point's bootstrap comment says why.
 
@@ -31,11 +33,24 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _LIBRARY = "stdio_utf8"
 
 #: Every file whose bootstrap puts this library on sys.path, relative to the root, with
-#: the arguments that run it to a clean exit. The entry point is the one shipped tool
-#: that imports this library, and `--help` makes it import all it needs, then exit 0.
+#: the arguments that run it to a clean exit: the crossword's entry point, the Dock app's
+#: entry (whose import of the kit reaches this library through the kit's own bootstrap)
+#: and the app's backend. `--help` makes each import all it needs, then exit 0.
 _BOOTSTRAPPED: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("decorative_crossword.py", ("--help",)),
+    ("app/app.py", ("--help",)),
+    ("app/cw_app/cw_app.py", ("--help",)),
 )
+
+#: The Dock app's entry and the kit it runs, which it finds as a folder of the kit's name
+#: directly under the root.
+_APP_ENTRY = "app/app.py"
+_KIT = "page_app_kit"
+
+#: The app's backend and the crossword it imports, which it finds as the entry point two
+#: levels above its own file: the root.
+_BACKEND = "app/cw_app/cw_app.py"
+_CROSSWORD_ENTRY = "decorative_crossword.py"
 
 
 def _shipped_modules(root: Path) -> list[Path]:
@@ -91,11 +106,11 @@ class TestBootstrapStaysInsideTheProject(unittest.TestCase):
     folder beside it. A search of its ancestors instead would also take a same-named
     folder planted above the checkout (a shared temporary directory, say), and would
     take it outright when the project's own copy is missing. These copy the project
-    under a parent holding exactly such a folder and run the entry point in a real
-    subprocess; the planted modules record that they ran.
+    under a parent holding exactly such a folder and run each bootstrapped file in a
+    real subprocess; the planted modules record that they ran.
     """
 
-    def _plant_decoys(self, parent: Path) -> Path:
+    def _plant_decoys(self, parent: Path, library: str = _LIBRARY) -> Path:
         """Plant the folder an ancestor search would take, holding two recording modules.
 
         ``stdio_utf8.py`` is what makes a search take the folder, and it records if it is
@@ -103,13 +118,15 @@ class TestBootstrapStaysInsideTheProject(unittest.TestCase):
         ahead of the standard library: this project's modules import ``json`` after the
         bootstrap has run, so a stranger's folder left early on the path captures that
         import even when the library itself still comes from the right place.
-        Returns the path either decoy creates when it runs.
+        *library* names the folder and its marking module: this library by default, or
+        another shared library a bootstrap here finds the same way. Returns the path
+        either decoy creates when it runs.
         """
         marker = parent / "decoy-ran"
-        folder = parent / _LIBRARY
+        folder = parent / library
         folder.mkdir()
         record = f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
-        for name in (f"{_LIBRARY}.py", "json.py"):
+        for name in (f"{library}.py", "json.py"):
             (folder / name).write_text(record, encoding="utf-8", newline="\n")
         return marker
 
@@ -135,18 +152,21 @@ class TestBootstrapStaysInsideTheProject(unittest.TestCase):
             output = log.read_text(encoding="utf-8", errors="replace")
         return done.returncode, output
 
-    def _staged_copy(self, parent: Path, *, with_library: bool = True) -> Path:
+    def _staged_copy(
+        self, parent: Path, *, with_library: bool = True, library: str = _LIBRARY
+    ) -> Path:
         """This project copied to ``<parent>/project``, without caches or hidden files.
 
-        *with_library* False leaves out the project's own copy of this library, which
-        is the one case where an ancestor search takes the planted folder outright.
+        *with_library* False leaves out the project's own copy of *library*, this one
+        by default, which is the one case where an ancestor search takes the planted
+        folder outright.
         """
         project = parent / "project"
         shutil.copytree(
             _PROJECT_ROOT, project, ignore=shutil.ignore_patterns(".*", "__pycache__")
         )
         if not with_library:
-            shutil.rmtree(project / _LIBRARY)
+            shutil.rmtree(project / library)
         return project
 
     def test_no_bootstrap_imports_a_module_planted_above_the_root(self) -> None:
@@ -174,6 +194,50 @@ class TestBootstrapStaysInsideTheProject(unittest.TestCase):
                 self.assertFalse(marker.exists(), f"{script} ran a planted module")
                 self.assertNotEqual(code, 0, output)
                 self.assertIn(f"No module named '{_LIBRARY}'", output)
+
+    def test_the_app_never_runs_a_kit_planted_above_the_root(self) -> None:
+        """With its own kit gone, the app's entry stops rather than looking upward.
+
+        The entry finds the kit as a folder of the kit's name directly under the root, so
+        a kit planted above the copy is never run, and the entry exits 2 naming it.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            parent = Path(td)
+            marker = self._plant_decoys(parent, _KIT)
+            project = self._staged_copy(parent, with_library=False, library=_KIT)
+            code, output = self._run(project / _APP_ENTRY, "--help")
+            self.assertFalse(marker.exists(), f"{_APP_ENTRY} ran a planted kit")
+            self.assertEqual(code, 2, output)
+            self.assertIn(_KIT, output)
+
+    def test_the_backend_never_imports_a_crossword_planted_above_the_root(self) -> None:
+        """With the root's entry point gone, the backend stops rather than looking upward.
+
+        The backend takes the crossword's ``src/`` from the root, two levels above its own
+        file, and only when the entry point is there. A crossword planted above the copy,
+        an entry point beside a ``src/`` of recording modules named as the real ones, is
+        never imported, and the backend exits naming the missing entry point.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            parent = Path(td)
+            marker = parent / "decoy-ran"
+            record = f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+            (parent / "src").mkdir()
+            for module in (_PROJECT_ROOT / "src").glob("*.py"):
+                (parent / "src" / module.name).write_text(
+                    record, encoding="utf-8", newline="\n"
+                )
+            (parent / _CROSSWORD_ENTRY).write_text(
+                record, encoding="utf-8", newline="\n"
+            )
+            project = self._staged_copy(parent)
+            (project / _CROSSWORD_ENTRY).unlink()
+            code, output = self._run(project / _BACKEND, "--help")
+            self.assertFalse(
+                marker.exists(), f"{_BACKEND} imported a planted crossword"
+            )
+            self.assertNotEqual(code, 0, output)
+            self.assertIn(_CROSSWORD_ENTRY, output)
 
     def _probe(self, project: Path, bootstrap: str) -> Path:
         """A script inside *project* that runs *bootstrap*, then imports as the tool does."""

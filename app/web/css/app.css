@@ -1,0 +1,474 @@
+/* The Decorative Crossword page. Light and dark follow the system; every
+   color is a custom property set once per scheme, so a rule below never names
+   a color of its own. */
+
+:root {
+  color-scheme: light dark;
+  --page: #fbfaf7;
+  --text: #1f1d1a;
+  --muted: #57534c;
+  --panel: #ffffff;
+  --line: #8a857c;
+  --free: #ffffff;
+  --masked: #2b2a28;
+  --masked-text: #fbfaf7;
+  --accent: #1d5fa8;
+  --error: #a3261b;
+  --gap-mark: #1f7a4d;
+  --shade: #f2c94c;
+  --cell: 26px;
+  --mark-cell: 20px;
+  --side: 320px;
+  --gap: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1c1b19;
+    --text: #ece9e3;
+    --muted: #bdb8ae;
+    --panel: #262522;
+    --line: #8d877d;
+    --free: #3a3834;
+    --masked: #0d0d0c;
+    --masked-text: #ece9e3;
+    --accent: #8cb8f0;
+    --error: #ff8a7a;
+    --gap-mark: #6fd3a0;
+    --shade: #8a6d12;
+  }
+}
+
+/* An element hidden by the page stays hidden whatever display a class sets. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font:
+    14px/1.4 system-ui,
+    -apple-system,
+    sans-serif;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0 0 8px;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 18px;
+}
+
+h2 {
+  font-size: 16px;
+}
+
+h3 {
+  font-size: 14px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px var(--gap);
+  padding: 12px var(--gap);
+  border-bottom: 1px solid var(--line);
+}
+
+.project-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-name {
+  color: var(--muted);
+}
+
+.status {
+  min-height: 1.4em;
+  margin: 8px var(--gap) 0;
+}
+
+/* The editor beside a fixed-width side column, with the results under the
+   editor. The side column spans both rows, so its settings, drawn by the page
+   once it loads, grow beside the results rather than pushing them down. */
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side);
+  /* The flexible second row takes the side column's extra height, so the
+     editor's row keeps its own and the results stay put. */
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: var(--gap);
+  padding: var(--gap);
+}
+
+.workspace[inert] {
+  opacity: 0.6;
+}
+
+.results {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+}
+
+.editor {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.mask-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mask-tools input {
+  width: 4em;
+}
+
+.hint {
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+
+/* A wide mask scrolls inside its column rather than crowding the side panels.
+   touch-action keeps a finger drag painting instead of scrolling the page. */
+.mask-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), var(--cell));
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.cell {
+  width: var(--cell);
+  height: var(--cell);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--free);
+  color: var(--text);
+  font:
+    700 14px/1 system-ui,
+    sans-serif;
+  text-transform: uppercase;
+}
+
+.cell.masked {
+  background: var(--masked);
+  color: var(--masked-text);
+}
+
+.cell:focus-visible {
+  position: relative;
+  outline: 3px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.mask-grid.picking .cell {
+  cursor: crosshair;
+}
+
+.side {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.panel {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.errors {
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+  color: var(--error);
+}
+
+.errors:empty {
+  display: none;
+}
+
+.bank-list,
+.pin-list {
+  margin: 0 0 8px;
+  padding-left: 1.4em;
+}
+
+.bank-list li,
+.pin-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-bottom: 4px;
+}
+
+.bank-path {
+  flex: 1 1 100%;
+  overflow-wrap: anywhere;
+}
+
+.bank-contents {
+  margin-top: 8px;
+}
+
+.bank-contents ul {
+  max-height: 12em;
+  margin: 0 0 8px;
+  padding-left: 1.2em;
+  overflow: auto;
+}
+
+.bank-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.bank-editor label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bank-editor-text {
+  width: 100%;
+  box-sizing: border-box;
+  font:
+    12px/1.35 ui-monospace,
+    SFMono-Regular,
+    monospace;
+  resize: vertical;
+}
+
+.bank-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pin-form {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 8px;
+  align-items: center;
+}
+
+.pin-form button {
+  grid-column: span 2;
+}
+
+/* The run toolbar sits in the header, outside the workspace. */
+.run-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.elapsed {
+  min-width: 7em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Settings: one labeled control per row, folded by section. */
+.settings details {
+  margin-bottom: 8px;
+}
+
+.settings details details {
+  margin: 8px 0 0;
+}
+
+.settings summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.field label,
+.field-error {
+  grid-column: 1 / -1;
+}
+
+.field input:not([type="checkbox"]),
+.field select,
+.field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.field-error {
+  margin: 0;
+  color: var(--error);
+}
+
+.field-error:empty {
+  display: none;
+}
+
+.field [aria-invalid="true"] {
+  outline: 2px solid var(--error);
+}
+
+/* Results: the rounds bar, then the picture beside the marked cells. */
+.rounds-bar,
+.command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.round-label {
+  min-width: 10em;
+  text-align: center;
+}
+
+.result-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  align-items: flex-start;
+}
+
+.picture {
+  flex: 1 1 360px;
+  max-width: 640px;
+  margin: 0;
+}
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  background: #ffffff;
+}
+
+.marks {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+}
+
+.overlay-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), var(--mark-cell));
+  width: max-content;
+}
+
+.ocell {
+  box-sizing: border-box;
+  width: var(--mark-cell);
+  height: var(--mark-cell);
+  border: 1px solid var(--line);
+  background: var(--free);
+  color: var(--text);
+  font:
+    700 11px/18px system-ui,
+    sans-serif;
+  text-align: center;
+}
+
+.ocell.masked {
+  background: var(--masked);
+  color: var(--masked-text);
+}
+
+.mark-shade {
+  background: var(--shade);
+}
+
+.mark-pin {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.mark-gap {
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 3px var(--gap-mark);
+}
+
+.mark-stray {
+  outline: 2px dashed var(--error);
+  outline-offset: -3px;
+}
+
+.mark-missed {
+  box-shadow: inset 0 0 0 3px var(--error);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.swatch {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line);
+}
+
+.report {
+  max-height: 20em;
+  margin: 0 0 8px;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.command-text {
+  overflow-wrap: anywhere;
+  user-select: all;
+}

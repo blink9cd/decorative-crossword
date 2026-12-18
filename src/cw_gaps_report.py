@@ -114,6 +114,11 @@ def _group_key(resolution: cw_gaps.Resolution) -> tuple[str, ...]:
     return tuple(demand.pattern for demand in resolution.candidate.demands)
 
 
+def pattern_text(patterns: Sequence[str]) -> str:
+    """A group's patterns as the report writes them: `?R + ?I`."""
+    return " + ".join(patterns)
+
+
 def _cells_phrase(members: Sequence[cw_gaps.Resolution]) -> str:
     """How many gaps a group serves, and which cells they are."""
     cells = ", ".join(
@@ -167,7 +172,7 @@ def _need_lines(
     lines = [heading]
     for patterns, members in groups:
         lines.append(
-            f"{_INDENT}{' + '.join(patterns)}{_REASON}"
+            f"{_INDENT}{pattern_text(patterns)}{_REASON}"
             f"{_crossing_note(members)}{_cells_phrase(members)}"
         )
     return lines
@@ -190,7 +195,7 @@ def _absorbing_lines(
     for patterns, members in groups:
         retired = ", ".join(members[0].candidate.absorbed)
         lines.append(
-            f"{_INDENT}{' + '.join(patterns)}{_REASON}retires {retired}"
+            f"{_INDENT}{pattern_text(patterns)}{_REASON}retires {retired}"
             f"{_REASON}{_cells_phrase(members)}"
         )
     return lines
@@ -262,6 +267,27 @@ def _shown(
 ) -> Sequence[cw_gaps.Resolution]:
     """The listed gaps this run will actually print: filtered, then capped."""
     return _capped(listable(search, config), config)
+
+
+#: The tiers whose gaps the report lists, in its order. Ready gaps are listed one
+#: letter at a time rather than by pattern, and are grouped here all the same.
+_LISTED_TIERS = (READY_TIER, ONE_ANSWER_TIER, TWO_ANSWER_TIER, ABSORBING_TIER)
+
+
+def pattern_groups(
+    search: cw_gaps.GapSearch, config: cw_config.GapsConfig
+) -> tuple[tuple[tuple[str, ...], tuple[cw_gaps.Resolution, ...]], ...]:
+    """Every gap this report lists, grouped by the patterns it demands, in its order.
+
+    The groups the report's lines are built from (`--top` and the absorbing
+    switch applied), so a caller marking them marks exactly what it lists.
+    """
+    shown = _shown(search, config)
+    return tuple(
+        (patterns, tuple(members))
+        for tier in _LISTED_TIERS
+        for patterns, members in _grouped(shown, tier)
+    )
 
 
 def render_report(

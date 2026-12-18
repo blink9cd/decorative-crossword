@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <title>Decorative Crossword, small</title>
+  <!-- The wall: a cream tile with the standard rounded corners. -->
+  <rect width="100" height="100" rx="22.5" fill="#F4ECD8"/>
+  <!-- The frame: oak around a white mat, thicker so it reads at 16 pixels. -->
+  <rect x="19" y="22" width="62" height="62" fill="#FFF" stroke="#8A5A33" stroke-width="9"/>
+  <!-- The grid, five by five, row by row, with the same four black blocks and no
+       letters, which do not read at 16 and 32 pixels. -->
+  <!-- Row 1 -->
+  <rect x="29.50" y="32.50" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="37.70" y="32.50" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="45.90" y="32.50" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="54.10" y="32.50" width="8.20" height="8.20" fill="#22252B" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="62.30" y="32.50" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <!-- Row 2 -->
+  <rect x="29.50" y="40.70" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="37.70" y="40.70" width="8.20" height="8.20" fill="#22252B" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="45.90" y="40.70" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="54.10" y="40.70" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="62.30" y="40.70" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <!-- Row 3 -->
+  <rect x="29.50" y="48.90" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="37.70" y="48.90" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="45.90" y="48.90" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="54.10" y="48.90" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="62.30" y="48.90" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <!-- Row 4 -->
+  <rect x="29.50" y="57.10" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="37.70" y="57.10" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="45.90" y="57.10" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="54.10" y="57.10" width="8.20" height="8.20" fill="#22252B" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="62.30" y="57.10" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <!-- Row 5 -->
+  <rect x="29.50" y="65.30" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="37.70" y="65.30" width="8.20" height="8.20" fill="#22252B" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="45.90" y="65.30" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="54.10" y="65.30" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+  <rect x="62.30" y="65.30" width="8.20" height="8.20" fill="#FFF" stroke="#22252B" stroke-width="0.5"/>
+</svg>

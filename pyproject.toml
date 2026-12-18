@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "decorative-crossword"
-version = "0.1.6"
+version = "0.2.0"
 description = "Offline crossword grid generator: fills a grid from a word bank"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -24,7 +24,8 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
-# The property tests. Tests only: nothing at runtime imports it.
+# The property tests, the crossword's and the vendored libraries'. Tests only: nothing at
+# runtime imports it.
 test = ["hypothesis==6.165.10"]
 
 [tool.setuptools]
@@ -59,13 +60,54 @@ convention = "pep257"
 python_version = "3.12"
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
-# The entry point and the tests import src/'s modules, the vendored stdio library and the
+# The entry point and the tests import src/'s modules, the vendored libraries, and the
 # property strategies by bare name, after putting their folders on sys.path at runtime;
 # mypy cannot see a runtime sys.path insert, so it is told here.
 mypy_path = [
   "$MYPY_CONFIG_FILE_DIR/stdio_utf8",
   "$MYPY_CONFIG_FILE_DIR/src",
   "$MYPY_CONFIG_FILE_DIR/property_strategies",
+  # The Dock app's backend: its src/ modules, imported by bare name by its entry and by
+  # app/test_app.py, which checks the manifest's actions against the backend's registry.
+  "$MYPY_CONFIG_FILE_DIR/app/cw_app/src",
+  # The kit app/app.py runs, the src/ it puts on sys.path, and its tests/, whose shared
+  # fixtures its suites import the same way.
+  "$MYPY_CONFIG_FILE_DIR/page_app_kit",
+  "$MYPY_CONFIG_FILE_DIR/page_app_kit/src",
+  "$MYPY_CONFIG_FILE_DIR/page_app_kit/tests",
+  # The libraries the kit's CLI imports beside stdio_utf8.
+  "$MYPY_CONFIG_FILE_DIR/help_formatter",
+  "$MYPY_CONFIG_FILE_DIR/atomic_write",
+  # signed_app's front module, which the kit imports, the src/ it puts on sys.path, and
+  # its tests/, whose shared fakes the kit's and its own suites import.
+  "$MYPY_CONFIG_FILE_DIR/signed_app",
+  "$MYPY_CONFIG_FILE_DIR/signed_app/src",
+  "$MYPY_CONFIG_FILE_DIR/signed_app/tests",
+  # The libraries signed_app's host imports, each with the src/ it puts on sys.path.
+  "$MYPY_CONFIG_FILE_DIR/bounded_run",
+  "$MYPY_CONFIG_FILE_DIR/bounded_run/src",
+  "$MYPY_CONFIG_FILE_DIR/launchd_agent",
+  "$MYPY_CONFIG_FILE_DIR/launchd_agent/src",
+  "$MYPY_CONFIG_FILE_DIR/os_schedule_gen",
+  "$MYPY_CONFIG_FILE_DIR/os_schedule_gen/src",
+  "$MYPY_CONFIG_FILE_DIR/inkscape_locate",
+  # swift_gate's private src/, whose signing reader and run model signed_app imports, and
+  # the three libraries its modules put on sys.path.
+  "$MYPY_CONFIG_FILE_DIR/swift_gate/src",
+  "$MYPY_CONFIG_FILE_DIR/pyproject_config",
+  "$MYPY_CONFIG_FILE_DIR/venv_prune",
+  "$MYPY_CONFIG_FILE_DIR/nested_checkout",
+  # The subdirectory conventions pyproject_config's suite imports.
+  "$MYPY_CONFIG_FILE_DIR/tool_subdirs",
+  # The cleanup bounded_run's live grandchild-fixture tests import.
+  "$MYPY_CONFIG_FILE_DIR/live_pid_guard",
+  # menubar_kit's front module, the src/ it puts on sys.path, and its tests/.
+  "$MYPY_CONFIG_FILE_DIR/menubar_kit",
+  "$MYPY_CONFIG_FILE_DIR/menubar_kit/src",
+  "$MYPY_CONFIG_FILE_DIR/menubar_kit/tests",
+  # The loopback server the page's browser suites serve the staged page through.
+  "$MYPY_CONFIG_FILE_DIR/loopback_site",
+  "$MYPY_CONFIG_FILE_DIR/loopback_site/src",
 ]
 
 [tool.coverage.report]
@@ -82,4 +124,23 @@ mypy_path = [
 exclude_also = [
   'pragma:\s*only-on\s+posix\b(?!${OS-})',
   'pragma:\s*only-on\s+win32\b${OS-}',
+]
+
+# The Dock app's Swift package and the kit's are gated by swift_gate, which ships here: run
+# python swift_gate/swift_gate.py --path page_app_kit/app and --path menubar_kit/swift on
+# macOS. It reads this table from the nearest pyproject.toml.
+[tool.swift_gate]
+# The one macOS deployment floor both packages declare, exactly.
+macos_floor = "14"
+# The real-host seams, relative to this file's directory. They hold no logic a test could
+# reach, so they stay out of the region-coverage bar, and live tests prove them instead.
+exclude = [
+  # The page app's live layer (the window and its web view, the menus, the panels, the
+  # request files, and the runner) and its executable; PageAppLiveTests proves their
+  # process, file, and WebKit boundaries.
+  "page_app_kit/app/Sources/PageAppLive",
+  "page_app_kit/app/Sources/page-app",
+  # The kit's views: its SwiftUI rows, mark drawing, and menu actions, and its process,
+  # file-watch, clock, and window seams; MenubarKitViewsSmokeTests proves the live seams.
+  "menubar_kit/swift/Sources/MenubarKitViews",
 ]

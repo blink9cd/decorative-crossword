@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Shape a decorative crossword's mask, choose its banks, and pin answers."
+    />
+    <title>Decorative Crossword</title>
+    <!-- No icon file: the app's window shows none, and this stops a browser
+         check from requesting /favicon.ico and logging its 404. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="css/app.css" />
+    <script type="module" src="js/main.js"></script>
+  </head>
+  <body>
+    <header class="toolbar">
+      <h1 class="app-title">Decorative Crossword</h1>
+      <div class="project-controls">
+        <button type="button" id="project-new">New project</button>
+        <button type="button" id="project-open">Open project</button>
+        <span id="project-name" class="project-name">No project open</span>
+      </div>
+      <!-- Outside the workspace, so each button is turned off by the page
+           itself until a project is open. -->
+      <div class="run-toolbar" role="toolbar" aria-label="Runs">
+        <button type="button" id="run-fill" disabled>Fill</button>
+        <button type="button" id="run-fill-again" disabled>
+          Fill again from this round
+        </button>
+        <button type="button" id="run-gaps" disabled>Gaps</button>
+        <button type="button" id="run-shade" disabled>Shade</button>
+        <button type="button" id="run-stop" disabled>Stop</button>
+        <span id="run-elapsed" class="elapsed"></span>
+      </div>
+    </header>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <!-- The main landmark stays in the accessibility tree; only its contents
+         are inert until a project is open. -->
+    <main>
+      <div id="workspace" class="workspace" inert>
+        <section class="editor" aria-labelledby="editor-heading">
+          <h2 id="editor-heading">Mask</h2>
+          <div class="mask-tools">
+            <label for="mask-rows">Rows</label>
+            <input id="mask-rows" type="number" min="1" step="1" />
+            <label for="mask-cols">Columns</label>
+            <input id="mask-cols" type="number" min="1" step="1" />
+            <button type="button" id="mask-undo" disabled>Undo</button>
+            <button type="button" id="mask-redo" disabled>Redo</button>
+          </div>
+          <p id="mask-hint" class="hint">
+            Set the rows and columns to start a mask. Click or drag to switch
+            cells between free and forbidden; arrow keys move, Space switches.
+          </p>
+          <div
+            id="mask-grid"
+            class="mask-grid"
+            role="group"
+            aria-label="Mask cells"
+          ></div>
+          <ul id="mask-errors" class="errors" aria-label="Mask problems"></ul>
+        </section>
+        <div class="side">
+          <section class="panel" aria-labelledby="banks-heading">
+            <h2 id="banks-heading">Banks</h2>
+            <p class="hint">
+              Banks merge in this order, which is the order reports list them
+              in.
+            </p>
+            <ol id="bank-list" class="bank-list"></ol>
+            <button type="button" id="bank-add">Add bank</button>
+            <ul id="bank-errors" class="errors" aria-label="Bank problems"></ul>
+            <div id="bank-editor" class="bank-editor" hidden>
+              <label id="bank-editor-label" for="bank-editor-text"
+                >Edit bank</label
+              >
+              <textarea
+                id="bank-editor-text"
+                class="bank-editor-text"
+                rows="12"
+                spellcheck="false"
+              ></textarea>
+              <p
+                id="bank-editor-error"
+                class="field-error"
+                role="alert"
+                aria-live="assertive"
+              ></p>
+              <div class="bank-editor-actions">
+                <button type="button" id="bank-save" disabled>Save bank</button>
+                <button type="button" id="bank-revert" disabled>Revert</button>
+                <button type="button" id="bank-close">Close</button>
+              </div>
+            </div>
+            <details class="bank-contents">
+              <summary>Answers and themes</summary>
+              <h3 id="themes-heading">Themes</h3>
+              <ul id="theme-list" aria-labelledby="themes-heading"></ul>
+              <h3 id="answers-heading">Answers</h3>
+              <ul id="answer-list" aria-labelledby="answers-heading"></ul>
+            </details>
+          </section>
+          <section class="panel" aria-labelledby="pins-heading">
+            <h2 id="pins-heading">Pins</h2>
+            <div class="pin-form">
+              <label for="pin-answer">Answer</label>
+              <input
+                id="pin-answer"
+                type="text"
+                list="pin-choices"
+                autocomplete="off"
+              />
+              <datalist id="pin-choices"></datalist>
+              <label for="pin-dir">Direction</label>
+              <select id="pin-dir">
+                <option value="across">Across</option>
+                <option value="down">Down</option>
+              </select>
+              <button type="button" id="pin-place">Place on grid</button>
+              <button type="button" id="pin-bare">Pin anywhere</button>
+            </div>
+            <p id="pin-message" class="hint" aria-live="polite"></p>
+            <ul id="pin-list" class="pin-list" aria-label="Pinned answers"></ul>
+          </section>
+          <section class="panel" aria-labelledby="settings-heading">
+            <h2 id="settings-heading">Settings</h2>
+            <div id="settings-body" class="settings"></div>
+          </section>
+        </div>
+        <section id="results" class="results" aria-labelledby="results-heading">
+          <h2 id="results-heading">Results</h2>
+          <div class="rounds-bar">
+            <button type="button" id="round-back" disabled>Back</button>
+            <span id="round-label" class="round-label">No round yet</span>
+            <button type="button" id="round-forward" disabled>Forward</button>
+            <button type="button" id="round-show" disabled>Show round</button>
+            <button type="button" id="round-export" disabled>Export SVG</button>
+          </div>
+          <div class="result-views">
+            <figure class="picture">
+              <div id="result-picture" class="picture-frame"></div>
+              <figcaption id="result-note" class="hint">
+                Fill to draw a grid.
+              </figcaption>
+            </figure>
+            <div class="marks">
+              <h3 id="marks-heading">Marked cells</h3>
+              <div
+                id="overlay-grid"
+                class="overlay-grid"
+                role="group"
+                aria-labelledby="marks-heading"
+              ></div>
+              <ul class="legend" aria-label="What the marks mean">
+                <li><span class="swatch mark-missed"></span>Missed</li>
+                <li><span class="swatch mark-stray"></span>Stray letter</li>
+                <li><span class="swatch mark-gap"></span>Gap</li>
+                <li><span class="swatch mark-shade"></span>Shaded word</li>
+                <li><span class="swatch mark-pin"></span>Pinned</li>
+              </ul>
+            </div>
+          </div>
+          <h3 id="report-heading">Report</h3>
+          <pre
+            id="result-report"
+            class="report"
+            tabindex="0"
+            aria-labelledby="report-heading"
+          ></pre>
+          <ul id="result-warnings" class="errors" aria-label="Warnings"></ul>
+          <div class="command">
+            <button type="button" id="copy-command">Copy command</button>
+            <code id="command-text" class="command-text"></code>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

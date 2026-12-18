@@ -206,13 +206,19 @@ import stdio_utf8
 ```
 
 The place is fixed rather than found by a search up the ancestors, because a search would also
-match a same-named folder *above* the checkout, such as one in a shared temporary directory. While the project's own copy
-is present it usually sits nearer and wins; with that copy missing, the search would reach past
-the clone and import whatever it found there. `tests/test_bootstrap.py` plants such a folder
-above a copy of this project and runs `decorative_crossword.py --help` against it twice: as
-shipped, and with this library's folder removed, where it must stop at the import. A control for
-each proves the planted modules do run under an ancestor search, and a structural check reads
-every shipped module for a walk. mypy cannot see a runtime `sys.path` change, so
+match a same-named folder *above* the checkout, such as one in a shared temporary directory.
+While the project's own copy is present it usually sits nearer and wins; with that copy missing, the search would reach past
+the clone and import whatever it found there. The Dock app's entry (`app/app.py`), its backend
+(`app/cw_app/cw_app.py`), and every shared library they import find their libraries the same
+way, each as a folder of its own name directly under the root. `tests/test_bootstrap.py`
+plants such a folder above a copy of this project and runs each of those three files, the
+crossword's entry point among them, with `--help` against it twice: as shipped, and with this
+library's folder removed, where each must stop at the import. It plants a kit above the
+copy too, with the copy's own kit removed, where the app's entry must stop rather than run it,
+and a crossword above the copy, with the copy's own entry point removed, where the backend must
+stop rather than import it.
+A control for each proves the planted modules do run under an ancestor search, and a
+structural check reads every shipped module for a walk. mypy cannot see a runtime `sys.path` change, so
 `pyproject.toml` lists this folder on `[tool.mypy] mypy_path` as well.
 
 A missing library is not tolerated silently: the `import` raises a plain `ImportError` naming the

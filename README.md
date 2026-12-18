@@ -11,6 +11,8 @@ dictionary fallback and no word-frequency filter: a filter drops good words, and
 junk. The bank is curated and additive instead, and the one screen the tool offers,
 `--excluded-terms`, names every answer it drops.
 
+![Heart-shaped decorative crossword generated from a curated word bank](samples/heart_mask/preview.svg)
+
 **The one rule the whole tool follows from.** Every maximal run of two or more letters, across or
 down, must be a distinct answer from the bank; under `fill --source`, a run the source grid declares
 for itself counts as a bank answer too. Two words cannot lie in adjacent parallel lines
@@ -30,6 +32,8 @@ environment, because Homebrew and Debian Python refuse a
 system-wide `pip install`:
 
 ```bash
+git clone <repository-url> decorative-crossword
+cd decorative-crossword || exit
 python3 -m venv .venv
 # shellcheck source=/dev/null # the activate script exists only once the line above has run
 source .venv/bin/activate
@@ -45,7 +49,7 @@ with `python3.12 -m venv .venv` instead.
 The tool itself uses only the standard library, and `dependencies` in `pyproject.toml` is
 empty; the `test` extra installs Hypothesis, which only the tests need. It runs offline: it
 opens no network connection, and the SVG it draws references no external font, image,
-stylesheet or script.
+stylesheet, or script.
 
 ## Quickstart
 
@@ -91,7 +95,7 @@ The full option reference, every default included:
 ### `preview`
 
 Draws an existing `grid_source.json` (`--source`) as a self-contained SVG (`--out`). It runs no
-search, so it takes no seed, no size and no density, and it works on a grid this tool never wrote:
+search, so it takes no seed, no size, and no density, and it works on a grid this tool never wrote:
 a hand-authored one, or one already in use. `--feature` shades whole answers, found by their text
 in the grid; it takes no position. `--cell` sets the cell edge, and `--empty-blocks`, which every
 subcommand that draws accepts, draws each blocked cell as a hole so the grid's outline reads as a
@@ -138,9 +142,9 @@ density window, so a new answer may change nothing on its own: the report names 
 (`--time-budget`), and where a clock cuts a search off depends on how fast the machine ran, not
 on the inputs: a slower or busier machine may keep a different grid, or none that conforms. With
 `--time-budget 0` the clock is dropped and `--max-steps` bounds the search in nodes instead, so
-the same bank, seed and options produce the same bytes on any machine. Both at zero is refused,
+the same bank, seed, and options produce the same bytes on any machine. Both at zero is refused,
 since that search could run forever. Every `fill` command in `samples/README.md` pins
-`--time-budget 0 --max-steps 50000` for this reason. `preview`, `shade` and `gaps` run no
+`--time-budget 0 --max-steps 50000` for this reason. `preview`, `shade`, and `gaps` run no
 search and read no clock.
 
 ## Input files
@@ -165,14 +169,14 @@ search and read no clock.
 - **`themes`** is required and may be empty. Each theme is a record with a `label` and a
   `summary`, both required and non-empty; a bare string in place of the record is refused. A bank
   with no themes can reach no positive theme floor, so run it with `--min-themes 0`.
-- **`entries`** is a non-empty list. `answer` is required; `theme`, `clue` and `rating` are
+- **`entries`** is a non-empty list. `answer` is required; `theme`, `clue`, and `rating` are
   optional. A theme must be one the bank declares, or, when `--bank` is given more than once, one
   any of the banks declares. An answer repeated inside one bank is refused.
 - **An answer** is capital letters `A`-`Z`, at least two of them once it closes up. It may be
   written the way it is said, `HELLO THERE`, `ATTA-BOY`, `JACK-O'-LANTERN`: words joined by a
   single space or hyphen, with an apostrophe inside a word or at either end of one, never two
-  together. The grid holds only its letters, `HELLOTHERE`; `--feature`, `--prefer` and
-  `--phrases` close up spaces, hyphens and apostrophes the same way, so either spelling names it.
+  together. The grid holds only its letters, `HELLOTHERE`; `--feature`, `--prefer`, and
+  `--phrases` close up spaces, hyphens, and apostrophes the same way, so either spelling names it.
   Its clue gains the word lengths as it is written, as `Friendly greeting (5,5)`. `HELLO THERE`
   and `HELLOTHERE` in one bank are one answer written twice, and are refused.
 - **`rating`** is your own judgment of a word, a whole number from `1` to `5`. When `fill` chooses
@@ -227,10 +231,10 @@ under `--absorb-entries` included, ever covers a masked cell.
 
 ### Word lists
 
-`shade --words`, `gaps --words`, `--phrases` (on `fill` and `gaps`) and `fill --excluded-terms`
+`shade --words`, `gaps --words`, `--phrases` (on `fill` and `gaps`), and `fill --excluded-terms`
 each read a plain list, one item per line. Blank lines and lines whose first non-blank character
 is `#` are ignored, and case is folded. `--phrases` lists what two of the grid's entries may spell
-together, which the report names and never scores; its spaces, hyphens and apostrophes close up,
+together, which the report names and never scores; its spaces, hyphens, and apostrophes close up,
 so `atta boy` joins `ATTA` and `BOY`. `--excluded-terms` drops every bank entry whose answer or
 clue holds a listed term as a whole word, case-insensitively, and names each one it drops.
 
@@ -239,13 +243,13 @@ clue holds a listed term as a whole word, case-insensitively, and names each one
 What each kind refuses differs, because each is used differently. Every refusal is exit `2`
 and names the input:
 
-- **A bank**: a theme key, label or summary, or a clue, holding a newline or any other C0 or C1
+- **A bank**: a theme key, label, or summary, or a clue, holding a newline or any other C0 or C1
   control character, DEL, a lone surrogate, U+FFFE or U+FFFF, or the literal `</script` in any
   mix of case, is refused, naming the field and the character. **A grid file** holds its theme
   labels and summaries to the same screen, whichever subcommand reads it, and `fill --source`
   holds each run the grid declares for itself, clue included, to a bank's rules.
   A bidi control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), a Unicode line or
-  paragraph separator, a soft hyphen, the zero-width space, joiner and non-joiner, and accented
+  paragraph separator, a soft hyphen, the zero-width space, joiner, and non-joiner, and accented
   letters are accepted. The grid file and the SVG keep a bidi control as written, and the report
   shows one escaped wherever it prints a label.
 - **A word or phrase list** refuses no line. A line still holding such a character once it is
@@ -264,7 +268,7 @@ and names the input:
 Then the limits every input meets, whatever it is:
 
 - A grid is at most 25 x 25 on every route: `--rows` and `--cols`, a `--source` grid or the size
-  it is grown to, a `--mask` picture, and any grid file `preview`, `shade` or `gaps` reads.
+  it is grown to, a `--mask` picture, and any grid file `preview`, `shade`, or `gaps` reads.
 - An answer has at least two letters. One longer than the grid's longest line is never laid, and
   a bank none of whose answers fits the grid is stopped before the search starts, at exit `1`,
   with the report saying so.
@@ -272,13 +276,13 @@ Then the limits every input meets, whatever it is:
   `/dev/stdin` fed by a pipe or a terminal is refused before any of it is read, and so is a file
   already past the cap; one that grows past it while it is read is refused too.
 - Every input is read as strict UTF-8. A file that begins with a byte-order mark is refused: save
-  it as UTF-8 without one. A line ends only at `\n`, `\r\n` or `\r`, so a line number in a refusal
+  it as UTF-8 without one. A line ends only at `\n`, `\r\n`, or `\r`, so a line number in a refusal
   is the one an editor shows.
 - A JSON object that writes one key twice is refused, naming the key and the object holding it:
   that is grammatical JSON, but Python's `json` module would keep whichever came last without a
   word. So is JSON nested more than 64 levels deep, or holding an integer longer than the
   interpreter's digit limit.
-- A number option given `nan`, `inf` or a value too large to be finite is refused while the
+- A number option given `nan`, `inf`, or a value too large to be finite is refused while the
   command line is parsed.
 - A refusal quotes each value it read from a file as Python writes it, cut after 200 characters
   and followed by the whole quote's length, and every control character or bidi control in a
@@ -291,14 +295,14 @@ string of capital letters with `.` for a blocked cell. `clues` has one record pe
 grid, keyed by its letters, holding its `clue`, empty when the bank gave none, and its `theme`
 key when it has one. `themes` holds only the themes a placed entry carries, each with its `label`
 and `summary`. Its keys are sorted and its layout fixed, so the same grid from the same bank is
-always written as the same bytes, and it is what `preview`, `shade`, `gaps` and `fill --source`
+always written as the same bytes, and it is what `preview`, `shade`, `gaps`, and `fill --source`
 read back.
 
 **The SVG** (`fill --preview`, `preview --out`, `shade --out`, `gaps --out`) is self-contained: no
 external reference of any kind, so it opens from a `file://` path on a machine with no network.
 A themed entry carries a marker that is not a color as well as a tint, so the grouping survives a
-monochrome print. The caption stamps what the grid itself says (its size, blocked percentage and
-per-theme counts) on every render; the seed, the requested density and the theme floor are
+monochrome print. The caption stamps what the grid itself says (its size, blocked percentage, and
+per-theme counts) on every render; the seed, the requested density, and the theme floor are
 stamped only when `fill` draws it, since the grid file records none of them.
 
 An output is written whole or not at all, to a temporary file beside it and renamed into place.
@@ -307,7 +311,7 @@ is a directory or sits in a directory that does not exist, is refused at exit `2
 `--preview` naming its `--out`.
 
 A grid this tool writes at exit `0` is a candidate, and the page that publishes it owns the rest.
-It should enforce what this tool deliberately does not, such as numbering, clue coverage and
+It should enforce what this tool deliberately does not, such as numbering, clue coverage, and
 barred terms, and it escapes `grid_source.json` for wherever in the page it places it. The tool
 keeps one hazard out on its own side: `</script` is refused in every theme field and clue a bank
 gives it, in the theme labels and summaries of every grid file it reads, and in every entry
@@ -376,8 +380,57 @@ every output and compare it byte for byte.
 | `gaps` | `gaps` reading `large_square`'s grid against its own bank. |
 | `silhouette` | `preview --empty-blocks` drawing `large_square`'s grid as a free shape. |
 
-`KNOWN_TRADEOFFS.md` records behavior that was seen, judged and deliberately kept: read it
+`KNOWN_TRADEOFFS.md` records behavior that was seen, judged, and deliberately kept: read it
 before reporting one of those as a defect.
+
+## Mac app (optional)
+
+`app/` holds a Mac app for the same tool: one window that edits a crossword project (the mask,
+the banks, the pinned answers, and the settings) and runs `fill`, `gaps`, `shade`, and
+`preview` for it, showing each round's SVG. Everything it does is a run of this command-line
+tool, and the command line works without it.
+
+There is no download. You build the app from this source on your own Mac, and the kit in
+`page_app_kit/` signs it through `signed_app/` with a certificate from your own keychain, a
+self-signed one included. It is not signed with an Apple Developer ID or notarized, so it runs
+on the Mac that built it.
+
+**Needs** macOS 14 or later, Python 3.12 or newer, Swift (from Xcode), and a code-signing
+certificate in your keychain (a pre-rendered `AppIcon.icns` ships beside the SVG drawings,
+so Inkscape is only needed if you edit the SVGs and regenerate the icon). A
+self-signed one is enough: in Keychain Access, choose Certificate Assistant, then Create a
+Certificate, with the type Code Signing. Name it in a signing setting outside this repository,
+at `~/.config/swift_gate/signing.toml`:
+
+```toml
+identity = "<the certificate's name>"
+```
+
+**Install** from the repository root, in the venv [Install](#install) set up:
+
+```bash
+python app/app.py --mode check-manifest
+python app/app.py --mode install-app
+```
+
+The second command builds the app, signs it, and installs it as
+`~/Applications/Decorative Crossword.app`; open it from there and keep it in the Dock. The
+interpreter that runs it is the one the app runs the tool with. Run it from the clone itself,
+not a linked git worktree, and install again after moving the clone, since the app records
+where the tool lives. `--dry-bundle <folder>` builds, signs, and verifies the app into that
+folder and installs nothing, and the `uninstall-app` mode removes the app.
+
+**What it touches.** The app writes only inside the project folder you open: the session, the
+mask, one folder per round under `rounds/`, and any `.json` word-bank file inside that folder
+you explicitly save in the bank editor (validated before an atomic overwrite). Outside that
+folder it writes nothing of the crossword's: each run's request file sits in the app's own
+folder under `~/Library/Application Support/`, its recent-projects list is a preference, and
+**Export SVG** saves a copy of a round's picture where you choose in the save panel. External
+or shared banks outside the project folder are read-only, and runs never write a letter, an
+answer, or a rating back into a bank or into a round's `grid_source.json`. As on the command
+line, the SVG is the only product.
+
+`app/app.md` covers using the app, and `page_app_kit/page_app_kit.md` the kit.
 
 ## Running the tests
 
@@ -389,9 +442,18 @@ python test_decorative_crossword.py
 
 `pip install '.[test]'` installed the Hypothesis pin `pyproject.toml` declares as the `test`
 extra, and nothing at runtime imports it. `test_decorative_crossword.py` runs every suite under
-`tests/`, the byte-for-byte sample comparisons included. The two libraries beside it carry their
-own: `python property_strategies/test_property_strategies.py` and
-`python stdio_utf8/test_stdio_utf8.py`.
+`tests/`, the byte-for-byte sample comparisons included. The libraries beside it carry their
+own, each a `test_<folder>.py` in its folder: `python property_strategies/test_property_strategies.py`
+and `python stdio_utf8/test_stdio_utf8.py`, for example.
+
+The Mac app's suites run the same way, `python app/test_app.py` and
+`python app/cw_app/test_cw_app.py`. On a Mac set up as [Mac app (optional)](#mac-app-optional)
+describes, `app/test_app.py` also builds and signs the app into a temporary folder, installing
+nothing, and runs two live round trips through it and loads its page in the app's window;
+elsewhere it skips that part and says why.
+The page's own suites run from `app/web` with Node.js, after `npm ci` there: `npm test`, and
+`npm run e2e` for the browser checks, which need Playwright's WebKit
+(`npx playwright install webkit`).
 
 Two kinds of comment in the source are read by checks run before each release, and nothing
 here reads them. A `# fuzz-target` line marks a function that parses untrusted input, which

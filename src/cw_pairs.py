@@ -7,7 +7,7 @@ either, so nothing here tries to score them. What a tool can do is name them
 vouched for, a bank answer or a line of a `--phrases` list) and leave the
 judgment to the person reading the report.
 
-Three rulings shape it, each measured against those two pairs rather than chosen
+Three rules shape it, each measured against those two pairs rather than chosen
 in the abstract:
 
 - **Anywhere in the grid.** On the grid they came from, both pairs touch only at

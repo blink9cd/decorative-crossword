@@ -77,7 +77,7 @@ class TestPureAddition(unittest.TestCase):
         # (1, 0) sits under A at (0, 0) and beside C at (1, 1), so it demands
         # an ACROSS run and a DOWN one. Asserting the DOWN demand `A?` is what
         # stops a transposed implementation passing the row cases while getting
-        # every column case backwards.
+        # every column case backward.
         candidate = _at(cw_gaps.analyze_grid(("AB", ".C")), 1, 0)
         self.assertEqual(_patterns(candidate), ("?C", "A?"))
 

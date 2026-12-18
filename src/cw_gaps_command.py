@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import cw_bank_merge
 import cw_command_base
@@ -167,7 +167,11 @@ def _refuse_unusable_output(args: argparse.Namespace) -> None:
     )
 
 
-def _run(args: argparse.Namespace) -> int:
+#: What `run_gaps` shows a caller once it has reported: the search and the configuration.
+GapsObserver = Callable[[cw_gaps.GapSearch, cw_config.GapsConfig], None]
+
+
+def _run(args: argparse.Namespace, observe: GapsObserver | None) -> int:
     """Run `gaps` and return its exit code, or raise one of `cw_command_base.REFUSALS`.
 
     The validate half of `validate -> act -> record`, in the order a refusal is
@@ -218,16 +222,19 @@ def _run(args: argparse.Namespace) -> int:
                 empty_blocks=bool(args.empty_blocks),
             ),
         )
+    if observe is not None:
+        observe(search, config)
     return 0 if cw_gaps_summary.listable(search, config) else 1
 
 
-def run_gaps(args: argparse.Namespace) -> int:
+def run_gaps(args: argparse.Namespace, observe: GapsObserver | None = None) -> int:
     """Report what a letter in each blocked cell would cost the bank.
 
     0 this grid has a gap worth reporting, 1 the analysis ran and it has none,
-    2 the run could not happen.
+    2 the run could not happen. `observe`, when given, is shown the search and
+    configuration the report was rendered from, once the run is reported.
     """
     try:
-        return _run(args)
+        return _run(args, observe)
     except cw_command_base.REFUSALS as exc:
         return cw_command_base.refuse(args.tool, exc)

@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import cast
 
@@ -414,7 +415,12 @@ def _with_islands(
     return replace(outcome, rows=rows), islands, every[len(islands) :]
 
 
-def _fill(args: argparse.Namespace) -> int:
+#: What `run_fill` shows a caller once it has reported: the outcome as written
+#: (islands laid), and the configuration the run used.
+FillObserver = Callable[[cw_search.SearchOutcome, cw_config.FillConfig], None]
+
+
+def _fill(args: argparse.Namespace, observe: FillObserver | None) -> int:
     """Run `fill` and return its exit code, or raise one of `cw_command_base.REFUSALS`."""
     prepared = _prepare_fill(args)
     outcome = cw_search.search(prepared.bank, prepared.config, kept=prepared.kept)
@@ -454,7 +460,7 @@ def _fill(args: argparse.Namespace) -> int:
         cw_emit.write_atomically(args.preview, preview)
     # On exit 1 as much as on exit 0, and the preview above with it: a run that
     # withheld the picture precisely when the result was surprising would have
-    # the behavior backwards. The report reads the grid as written, like the
+    # the behavior backward. The report reads the grid as written, like the
     # file and the preview; only its choice block reads the grid as ranked.
     print(
         cw_report.render_report(
@@ -472,12 +478,18 @@ def _fill(args: argparse.Namespace) -> int:
         ),
         file=sys.stdout,
     )
+    if observe is not None:
+        observe(written, prepared.config)
     return 0 if outcome.conforming else 1
 
 
-def run_fill(args: argparse.Namespace) -> int:
-    """Search for a grid, write it, and report: 0 conforming, 1 near miss, 2 refused."""
+def run_fill(args: argparse.Namespace, observe: FillObserver | None = None) -> int:
+    """Search for a grid, write it, and report: 0 conforming, 1 near miss, 2 refused.
+
+    `observe`, when given, is shown the objects the report was rendered from once
+    a run is reported (exit 0 or 1), so a caller reads its result from them.
+    """
     try:
-        return _fill(args)
+        return _fill(args, observe)
     except cw_command_base.REFUSALS as exc:
         return cw_command_base.refuse(args.tool, exc)

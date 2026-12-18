@@ -80,6 +80,15 @@ class TestTheMaskSize(unittest.TestCase):
                     f"mask file shape.txt draws a {rows}x{cols} grid, {_TOO_BIG}",
                 )
 
+    def test_the_oversize_sentence_is_one_helper_for_every_reader(self) -> None:
+        # The app's backend judges a ragged picture by its widest row with the
+        # same helper, so its wording cannot drift from the CLI's.
+        self.assertEqual(
+            cw_mask.oversize_reason("shape.txt", 3, _CAP + 1),
+            f"mask file shape.txt draws a 3x{_CAP + 1} grid, {_TOO_BIG}",
+        )
+        self.assertIsNone(cw_mask.oversize_reason("shape.txt", _CAP, _CAP))
+
     def test_a_picture_exactly_the_cap_is_read(self) -> None:
         mask = cw_mask.parse_mask(_picture(_CAP, _CAP), "shape.txt")
         self.assertEqual((mask.rows, mask.cols), (_CAP, _CAP))

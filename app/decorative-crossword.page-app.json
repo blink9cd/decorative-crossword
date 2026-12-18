@@ -1,0 +1,73 @@
+{
+  "name": "decorative-crossword",
+  "display_name": "Decorative Crossword",
+  "icon": "./icon/app-icon.svg",
+  "small_icon": "./icon/app-icon-small.svg",
+  "web_root": "./web",
+  "web_include": ["index.html", "css", "js"],
+  "document": {"kind": "folder", "new_title": "New Crossword"},
+  "python_floor": [3, 12],
+  "menu_items": [{"item": "export-svg", "title": "Export SVG…", "key": "e"}],
+  "actions": {
+    "new-project": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "new-project", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "open-project": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "open-project", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "save-session": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "save-session", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "check-mask": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "check-mask", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "bank-answers": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "bank-answers", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "read-bank": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "read-bank", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "save-bank": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "save-bank", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "command-line": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "command-line", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "fill": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "fill", "--request", "{request}"],
+      "timeout_seconds": 900,
+      "cancelable": true
+    },
+    "gaps": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "gaps", "--request", "{request}"],
+      "timeout_seconds": 300,
+      "cancelable": true
+    },
+    "shade": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "shade", "--request", "{request}"],
+      "timeout_seconds": 300,
+      "cancelable": true
+    },
+    "preview": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "preview", "--request", "{request}"],
+      "timeout_seconds": 60,
+      "cancelable": true
+    }
+  }
+}

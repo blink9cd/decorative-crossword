@@ -78,7 +78,7 @@ class Placement:
 
 
 def _span(placement: Placement) -> tuple[tuple[int, int], ...]:
-    """Every (row, col) the placement would occupy, from its start outwards."""
+    """Every (row, col) the placement would occupy, from its start outward."""
     d_row, d_col = _STEPS[placement.direction]
     return tuple(
         (placement.row + d_row * offset, placement.col + d_col * offset)

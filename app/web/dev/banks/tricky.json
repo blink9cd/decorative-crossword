@@ -1,0 +1,18 @@
+{
+  "themes": {
+    "flowers": {
+      "label": "Flowers <b>in bloom</b>",
+      "summary": "A summary holding <b>markup</b> & <img src=x>, shown as text"
+    }
+  },
+  "entries": [
+    { "answer": "TULIP", "theme": "flowers", "clue": "A <b>spring</b> cup" },
+    { "answer": "DAISY", "theme": "flowers", "clue": "Loves me, loves me not" },
+    {
+      "answer": "SWEETPEA",
+      "theme": "flowers",
+      "clue": "A climber",
+      "spelling": "SWEET <b>PEA</b>"
+    }
+  ]
+}

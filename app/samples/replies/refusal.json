@@ -1,0 +1,12 @@
+{
+  "id": "r-5",
+  "ok": true,
+  "reply": {
+    "schema": 1,
+    "action": "fill",
+    "exit": 2,
+    "report": "decorative_crossword: --feature PROMISE@0,0,across pins a letter into cell 0,0, which --mask forbids a letter\n",
+    "warnings": [],
+    "result": {}
+  }
+}

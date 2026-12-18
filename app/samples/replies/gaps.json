@@ -1,0 +1,208 @@
+{
+  "id": "r-3",
+  "ok": true,
+  "reply": {
+    "schema": 1,
+    "action": "gaps",
+    "exit": 0,
+    "report": "Gaps in a 8x11 grid: 63 of 88 cells blocked, 71.6%.\nVocabulary: 28 answers offered.\n  0 ready now\n  12 needing one new answer\n  9 needing two new answers\n  11 that would absorb an existing answer\n  31 whose letter would join no entry\n\nFilling any one gap takes this grid to 70.5% blocked.\n`fill` looks only a little past the first grid inside its window, so a new\nanswer in the bank may change nothing on its own: re-run with\n--max-blocked 70.5 as well.\n\nNeeds one new answer - by pattern:\n  ?T - 1 gap: (0, 1)\n  R? - 1 gap: (0, 4)\n  ?R - 2 gaps: (0, 6), (4, 2)\n  ?E - 2 gaps: (0, 9), (7, 4)\n  T? - 1 gap: (2, 1)\n  E? - 2 gaps: (2, 9), (7, 6)\n  ?D - 1 gap: (5, 2)\n  ?S - 1 gap: (6, 4)\n  K? - 1 gap: (6, 7)\n\nNeeds two new answers - by pattern:\n  ?R + ?I - 1 gap: (0, 2)\n  R? + ?D - 1 gap: (0, 8)\n  ?G + I? - 1 gap: (2, 2)\n  S? + D? - 1 gap: (2, 8)\n  S? + N? - 1 gap: (6, 6)\n  G?R + ?D - 1 gap: (2, 4)\n  R?S + ?R - 1 gap: (2, 6)\n  R?M + D? - 1 gap: (4, 4)\n  M? + R?N - 1 gap: (4, 6)\n\n11 gaps would absorb an existing answer and are not listed; --include-absorbing lists them.\n\nAnswer pairs: none join into a bank answer or a --phrases entry.\n",
+    "warnings": [],
+    "result": {
+      "svg": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0.0 0.0 632.1 566.4\">\n<style>\n  .cw-page{fill:#ffffff}\n  .cw-cells rect{stroke:#1a1a1a;stroke-width:1.4}\n  .cw-swatches rect{stroke:#1a1a1a;stroke-width:1.4}\n  .cw-cell{fill:#ffffff}\n  .cw-block{fill:#1a1a1a}\n  .cw-feature{fill:#c9c9c9}\n  .cw-marks{fill:#1a1a1a}\n  .cw-legend-marks{fill:#1a1a1a}\n  .cw-letters text{font-family:sans-serif;font-size:28.8px;fill:#1a1a1a;text-anchor:middle;dominant-baseline:central}\n  .cw-legend text{font-family:sans-serif;font-size:14.4px;fill:#1a1a1a;dominant-baseline:central}\n  .cw-caption text{font-family:sans-serif;font-size:12.5px;fill:#1a1a1a;dominant-baseline:central}\n  .cw-gaps{fill:none;stroke:#ffffff;stroke-width:1.4}\n  .cw-theme-0{fill:#cfe0f4}\n  .cw-theme-1{fill:#d9ecd2}\n  .cw-theme-2{fill:#f7e0cf}\n</style>\n<rect class=\"cw-page\" x=\"0.0\" y=\"0.0\" width=\"632.1\" height=\"566.4\"/>\n<g class=\"cw-cells\">\n  <rect class=\"cw-block\" x=\"24.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"72.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"120.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"168.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"216.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"264.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"312.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-1\" x=\"360.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"408.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"456.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"504.0\" y=\"24.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"24.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-1\" x=\"72.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-1\" x=\"120.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-1\" x=\"168.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"216.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"264.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"312.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-2\" x=\"360.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-2\" x=\"408.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-2\" x=\"456.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"504.0\" y=\"72.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"24.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"72.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"120.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"168.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"216.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"264.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"312.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-1\" x=\"360.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"408.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"456.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"504.0\" y=\"120.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"24.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"72.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"120.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"168.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"216.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"264.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"312.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"360.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"408.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"456.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"504.0\" y=\"168.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"24.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"72.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"120.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"168.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"216.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"264.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"312.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"360.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"408.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"456.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"504.0\" y=\"216.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"24.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"72.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"120.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"168.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"216.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-2\" x=\"264.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-2\" x=\"312.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-2\" x=\"360.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"408.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"456.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"504.0\" y=\"264.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"24.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"72.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"120.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"168.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"216.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"264.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"312.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"360.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"408.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"456.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"504.0\" y=\"312.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"24.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"72.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"120.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"168.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"216.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-theme-0\" x=\"264.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"312.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"360.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"408.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"456.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n  <rect class=\"cw-block\" x=\"504.0\" y=\"360.0\" width=\"48.0\" height=\"48.0\"/>\n</g>\n<g class=\"cw-marks\">\n  <rect x=\"105.6\" y=\"109.1\" width=\"10.6\" height=\"3.6\"/>\n  <rect x=\"153.6\" y=\"109.1\" width=\"10.6\" height=\"3.6\"/>\n  <rect x=\"201.6\" y=\"109.1\" width=\"10.6\" height=\"3.6\"/>\n  <polygon points=\"393.6,116.2 404.2,116.2 398.9,105.6\"/>\n  <polygon points=\"441.6,116.2 452.2,116.2 446.9,105.6\"/>\n  <polygon points=\"489.6,116.2 500.2,116.2 494.9,105.6\"/>\n  <circle cx=\"206.9\" cy=\"206.9\" r=\"5.3\"/>\n  <circle cx=\"254.9\" cy=\"206.9\" r=\"5.3\"/>\n  <circle cx=\"302.9\" cy=\"206.9\" r=\"5.3\"/>\n  <circle cx=\"350.9\" cy=\"206.9\" r=\"5.3\"/>\n  <circle cx=\"398.9\" cy=\"206.9\" r=\"5.3\"/>\n  <polygon points=\"297.6,308.2 308.2,308.2 302.9,297.6\"/>\n  <polygon points=\"345.6,308.2 356.2,308.2 350.9,297.6\"/>\n  <polygon points=\"393.6,308.2 404.2,308.2 398.9,297.6\"/>\n  <circle cx=\"206.9\" cy=\"62.9\" r=\"5.3\"/>\n  <circle cx=\"206.9\" cy=\"158.9\" r=\"5.3\"/>\n  <circle cx=\"206.9\" cy=\"254.9\" r=\"5.3\"/>\n  <circle cx=\"206.9\" cy=\"302.9\" r=\"5.3\"/>\n  <circle cx=\"302.9\" cy=\"110.9\" r=\"5.3\"/>\n  <circle cx=\"302.9\" cy=\"158.9\" r=\"5.3\"/>\n  <circle cx=\"302.9\" cy=\"254.9\" r=\"5.3\"/>\n  <circle cx=\"302.9\" cy=\"350.9\" r=\"5.3\"/>\n  <circle cx=\"302.9\" cy=\"398.9\" r=\"5.3\"/>\n  <rect x=\"393.6\" y=\"61.1\" width=\"10.6\" height=\"3.6\"/>\n  <rect x=\"393.6\" y=\"157.1\" width=\"10.6\" height=\"3.6\"/>\n</g>\n<g class=\"cw-gaps\">\n  <circle cx=\"96.0\" cy=\"48.0\" r=\"8.2\"/>\n  <circle cx=\"240.0\" cy=\"48.0\" r=\"8.2\"/>\n  <circle cx=\"336.0\" cy=\"48.0\" r=\"8.2\"/>\n  <circle cx=\"480.0\" cy=\"48.0\" r=\"8.2\"/>\n  <circle cx=\"96.0\" cy=\"144.0\" r=\"8.2\"/>\n  <circle cx=\"480.0\" cy=\"144.0\" r=\"8.2\"/>\n  <circle cx=\"144.0\" cy=\"240.0\" r=\"8.2\"/>\n  <circle cx=\"144.0\" cy=\"288.0\" r=\"8.2\"/>\n  <circle cx=\"240.0\" cy=\"336.0\" r=\"8.2\"/>\n  <circle cx=\"384.0\" cy=\"336.0\" r=\"8.2\"/>\n  <circle cx=\"240.0\" cy=\"384.0\" r=\"8.2\"/>\n  <circle cx=\"336.0\" cy=\"384.0\" r=\"8.2\"/>\n  <circle cx=\"144.0\" cy=\"48.0\" r=\"8.2\"/>\n  <circle cx=\"432.0\" cy=\"48.0\" r=\"8.2\"/>\n  <circle cx=\"144.0\" cy=\"144.0\" r=\"8.2\"/>\n  <circle cx=\"432.0\" cy=\"144.0\" r=\"8.2\"/>\n  <circle cx=\"336.0\" cy=\"336.0\" r=\"8.2\"/>\n  <circle cx=\"240.0\" cy=\"144.0\" r=\"8.2\"/>\n  <circle cx=\"336.0\" cy=\"144.0\" r=\"8.2\"/>\n  <circle cx=\"240.0\" cy=\"240.0\" r=\"8.2\"/>\n  <circle cx=\"336.0\" cy=\"240.0\" r=\"8.2\"/>\n</g>\n<g class=\"cw-letters\">\n  <text x=\"192.0\" y=\"48.0\">R</text>\n  <text x=\"384.0\" y=\"48.0\">R</text>\n  <text x=\"96.0\" y=\"96.0\">T</text>\n  <text x=\"144.0\" y=\"96.0\">I</text>\n  <text x=\"192.0\" y=\"96.0\">E</text>\n  <text x=\"288.0\" y=\"96.0\">P</text>\n  <text x=\"384.0\" y=\"96.0\">O</text>\n  <text x=\"432.0\" y=\"96.0\">D</text>\n  <text x=\"480.0\" y=\"96.0\">E</text>\n  <text x=\"192.0\" y=\"144.0\">G</text>\n  <text x=\"288.0\" y=\"144.0\">R</text>\n  <text x=\"384.0\" y=\"144.0\">S</text>\n  <text x=\"192.0\" y=\"192.0\">A</text>\n  <text x=\"240.0\" y=\"192.0\">D</text>\n  <text x=\"288.0\" y=\"192.0\">O</text>\n  <text x=\"336.0\" y=\"192.0\">R</text>\n  <text x=\"384.0\" y=\"192.0\">E</text>\n  <text x=\"192.0\" y=\"240.0\">R</text>\n  <text x=\"288.0\" y=\"240.0\">M</text>\n  <text x=\"192.0\" y=\"288.0\">D</text>\n  <text x=\"288.0\" y=\"288.0\">I</text>\n  <text x=\"336.0\" y=\"288.0\">N</text>\n  <text x=\"384.0\" y=\"288.0\">K</text>\n  <text x=\"288.0\" y=\"336.0\">S</text>\n  <text x=\"288.0\" y=\"384.0\">E</text>\n</g>\n<g class=\"cw-swatches\">\n  <rect class=\"cw-theme-0\" x=\"24.0\" y=\"428.4\" width=\"19.2\" height=\"19.2\"/>\n  <rect class=\"cw-theme-1\" x=\"24.0\" y=\"454.8\" width=\"19.2\" height=\"19.2\"/>\n  <rect class=\"cw-theme-2\" x=\"24.0\" y=\"481.2\" width=\"19.2\" height=\"19.2\"/>\n</g>\n<g class=\"cw-legend-marks\">\n  <circle cx=\"33.6\" cy=\"438.0\" r=\"4.8\"/>\n  <rect x=\"28.8\" y=\"462.8\" width=\"9.6\" height=\"3.3\"/>\n  <polygon points=\"28.8,495.6 38.4,495.6 33.6,486.0\"/>\n</g>\n<g class=\"cw-legend\">\n  <text x=\"53.8\" y=\"438.0\">Feelings</text>\n  <text x=\"53.8\" y=\"464.4\">Keepsakes</text>\n  <text x=\"53.8\" y=\"490.8\">Letters and verses</text>\n</g>\n<g class=\"cw-caption\">\n  <text x=\"24.0\" y=\"531.6\">8x11 grid | 71.6% blocked | Feelings: 3 | Keepsakes: 2 | Letters and verses: 2</text>\n</g>\n</svg>\n",
+      "gaps": [
+        {
+          "pattern": "?T",
+          "cells": [
+            [
+              0,
+              1
+            ]
+          ],
+          "new_answers": 1
+        },
+        {
+          "pattern": "R?",
+          "cells": [
+            [
+              0,
+              4
+            ]
+          ],
+          "new_answers": 1
+        },
+        {
+          "pattern": "?R",
+          "cells": [
+            [
+              0,
+              6
+            ],
+            [
+              4,
+              2
+            ]
+          ],
+          "new_answers": 1
+        },
+        {
+          "pattern": "?E",
+          "cells": [
+            [
+              0,
+              9
+            ],
+            [
+              7,
+              4
+            ]
+          ],
+          "new_answers": 1
+        },
+        {
+          "pattern": "T?",
+          "cells": [
+            [
+              2,
+              1
+            ]
+          ],
+          "new_answers": 1
+        },
+        {
+          "pattern": "E?",
+          "cells": [
+            [
+              2,
+              9
+            ],
+            [
+              7,
+              6
+            ]
+          ],
+          "new_answers": 1
+        },
+        {
+          "pattern": "?D",
+          "cells": [
+            [
+              5,
+              2
+            ]
+          ],
+          "new_answers": 1
+        },
+        {
+          "pattern": "?S",
+          "cells": [
+            [
+              6,
+              4
+            ]
+          ],
+          "new_answers": 1
+        },
+        {
+          "pattern": "K?",
+          "cells": [
+            [
+              6,
+              7
+            ]
+          ],
+          "new_answers": 1
+        },
+        {
+          "pattern": "?R + ?I",
+          "cells": [
+            [
+              0,
+              2
+            ]
+          ],
+          "new_answers": 2
+        },
+        {
+          "pattern": "R? + ?D",
+          "cells": [
+            [
+              0,
+              8
+            ]
+          ],
+          "new_answers": 2
+        },
+        {
+          "pattern": "?G + I?",
+          "cells": [
+            [
+              2,
+              2
+            ]
+          ],
+          "new_answers": 2
+        },
+        {
+          "pattern": "S? + D?",
+          "cells": [
+            [
+              2,
+              8
+            ]
+          ],
+          "new_answers": 2
+        },
+        {
+          "pattern": "S? + N?",
+          "cells": [
+            [
+              6,
+              6
+            ]
+          ],
+          "new_answers": 2
+        },
+        {
+          "pattern": "G?R + ?D",
+          "cells": [
+            [
+              2,
+              4
+            ]
+          ],
+          "new_answers": 2
+        },
+        {
+          "pattern": "R?S + ?R",
+          "cells": [
+            [
+              2,
+              6
+            ]
+          ],
+          "new_answers": 2
+        },
+        {
+          "pattern": "R?M + D?",
+          "cells": [
+            [
+              4,
+              4
+            ]
+          ],
+          "new_answers": 2
+        },
+        {
+          "pattern": "M? + R?N",
+          "cells": [
+            [
+              4,
+              6
+            ]
+          ],
+          "new_answers": 2
+        }
+      ]
+    }
+  }
+}

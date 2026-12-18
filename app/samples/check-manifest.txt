@@ -1,0 +1,19 @@
+manifest OK: decorative-crossword
+display name: Decorative Crossword
+bundle id: local.pageappkit.decorative-crossword
+installs to: ~/Applications/Decorative Crossword.app
+document: folder, new title "New Crossword"
+python floor: 3.12
+actions:
+  new-project: timeout 30s, not cancelable
+  open-project: timeout 30s, not cancelable
+  save-session: timeout 30s, not cancelable
+  check-mask: timeout 30s, not cancelable
+  bank-answers: timeout 30s, not cancelable
+  read-bank: timeout 30s, not cancelable
+  save-bank: timeout 30s, not cancelable
+  command-line: timeout 30s, not cancelable
+  fill: timeout 900s, cancelable
+  gaps: timeout 300s, cancelable
+  shade: timeout 300s, cancelable
+  preview: timeout 60s, cancelable

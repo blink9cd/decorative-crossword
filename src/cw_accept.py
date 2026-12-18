@@ -422,11 +422,24 @@ def missed_constraints(
             f"{over} two-letter entries, over the requested cap of "
             f"{config.max_two_letter}"
         )
-    if config.features:
-        missed.extend(_missed_features(rows, config))
-    if config.start:
-        missed.extend(_missed_strays(rows))
+    missed.extend(sentence for sentence, _ in located_misses(rows, config))
     return tuple(missed)
+
+
+#: A miss sentence, with the cells it names (none for a bare feature).
+Located = tuple[str, tuple[tuple[int, int], ...]]
+
+
+def located_misses(
+    rows: Sequence[str], config: cw_config.FillConfig
+) -> tuple[Located, ...]:
+    """Each feature or stray miss `missed_constraints` words, with the cells it names."""
+    located: list[Located] = []
+    if config.features:
+        located.extend(_missed_features(rows, config))
+    if config.start:
+        located.extend(_missed_strays(rows))
+    return tuple(located)
 
 
 #: The entry length `--max-two-letter` counts, named so the comparison reads as
@@ -453,16 +466,17 @@ def two_letter_overrun(rows: Sequence[str], config: cw_config.FillConfig) -> int
     return count if count > cap else 0
 
 
-def _missed_strays(rows: Sequence[str]) -> list[str]:
+def _missed_strays(rows: Sequence[str]) -> list[Located]:
     """One sentence per lone letter of `rows` that is no island, row-major."""
-    return [
-        f"the fixed letter {letter} at ({row}, {col}) belongs to no entry"
-        for row, col, letter, _ in cw_island.stray_letters(rows)
-    ]
+    strays = cw_island.stray_letters(rows)
+    sentence = "the fixed letter {} at ({}, {}) belongs to no entry"
+    return [(sentence.format(letter, r, c), ((r, c),)) for r, c, letter, _ in strays]
 
 
-def _missed_features(rows: Sequence[str], config: cw_config.FillConfig) -> list[str]:
-    """Each feature `rows` fails to hold, as a sentence, in flag order.
+def _missed_features(
+    rows: Sequence[str], config: cw_config.FillConfig
+) -> list[Located]:
+    """Each feature `rows` fails to hold, as a sentence with its cells, in flag order.
 
     One walk of the runs for every feature; the caller skips it entirely for a
     run with no feature, because acceptance runs at every search node. A bare
@@ -471,17 +485,15 @@ def _missed_features(rows: Sequence[str], config: cw_config.FillConfig) -> list[
     runs = cw_grid.runs_from_rows(rows)
     texts = [run.text for run in runs]
     pinned = iter(cw_board.pinned_runs(config))
-    missed: list[str] = []
+    missed: list[Located] = []
     for feature in config.features:
         if feature.anchor is None:
             if feature.answer not in texts:
-                missed.append(
-                    f"the featured answer {cw_text.shown(feature.answer)} "
-                    "is not in the grid"
-                )
+                shown = cw_text.shown(feature.answer)
+                missed.append((f"the featured answer {shown} is not in the grid", ()))
         elif (run := next(pinned)) not in runs:
-            missed.append(
-                f"the pinned answer {cw_text.shown(feature.answer)} is not an entry at "
-                f"({run.row}, {run.col}) {run.direction}"
-            )
+            shown = cw_text.shown(feature.answer)
+            where = f"({run.row}, {run.col}) {run.direction}"
+            sentence = f"the pinned answer {shown} is not an entry at {where}"
+            missed.append((sentence, run.cells))
     return missed

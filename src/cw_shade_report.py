@@ -118,6 +118,13 @@ def _candidate_line(placement: cw_shade.Placement) -> str:
     )
 
 
+def shown_candidates(
+    result: cw_shade.HiddenWordSearch, top: int
+) -> tuple[cw_shade.Placement, ...]:
+    """The candidates a report capped at `top` lists, best first; 0 lists every one."""
+    return result.candidates if top == 0 else result.candidates[:top]
+
+
 def _candidate_lines(
     result: cw_shade.HiddenWordSearch, config: cw_config.ShadeConfig
 ) -> list[str]:
@@ -129,7 +136,7 @@ def _candidate_lines(
     """
     if not result.candidates:
         return []
-    shown = result.candidates if config.top == 0 else result.candidates[: config.top]
+    shown = shown_candidates(result, config.top)
     counts = (
         ""
         if len(shown) == len(result.candidates)

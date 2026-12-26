@@ -34,11 +34,16 @@ and it keeps that line's trailing newline.
 - `fill` results: `rows` are the grid's row strings. `missed` is a list of `{"reason", "cells"}`
   objects: `reason` is the CLI's miss sentence, and `cells` its `[row, col]` positions, empty when
   the miss has none (a theme count, a bare pin). `strays` is a list of `[row, col]` cells.
-  `featured` is a list of `{"answer", "cells"}`.
+  `featured` is a list of `{"answer", "cells"}`. `remedies` is a list of plain-language suggested
+  fixes for non-conforming fills (empty on exit 0). `report_path` and `svg_path` give the
+  project-relative paths of the saved report and preview SVG under `rounds/`, and
+  `report_truncated` is `true` when `report` was cut to fit the bridge reply limit.
 - `gaps` results: `gaps` lists every pattern group the report names, as
   `{"pattern", "cells", "new_answers"}`. `new_answers` is the count the report groups the pattern
   under (1 for "Needs one new answer", 2 for "Needs two new answers"), and a two-answer pattern is
-  written as the report writes it, such as `?R + ?I`.
+  written as the report writes it, such as `?R + ?I`. `svg_path` and `report_path` point to the
+  persisted artifacts under `.reports/`, and `report_truncated` records whether `report` was cut
+  (as in `shade` replies as well).
 - `svg` is the real SVG the CLI wrote. All of these were produced by the real CLI; none was
   hand-edited except the JSON wrapping.
 

@@ -1,7 +1,7 @@
 // app_run_extras.js: wiring for the inline plain-text list editor, source
-// grid editor, and chunked full-report viewer (split out so app_runs.js stays
-// well under the file length limit).
+// grid editor, and chunked full-report viewer.
 
+import { readChunked } from "./bank_io.js";
 import { isInsideProject, folderName } from "./paths.js";
 import { addRound, roundFolder, roundNumbers } from "./rounds.js";
 import {
@@ -155,18 +155,20 @@ export function mountRunExtras(doc, ctx) {
       return;
     }
     const epoch = ctx.epoch();
-    const reply = await ctx.ask("read-list", {
-      folder: ctx.state.folder,
-      path: target,
-    });
-    if (reply === null || epoch !== ctx.epoch()) {
+    const outcome = await readChunked(
+      ctx.ask,
+      "read-list",
+      { folder: ctx.state.folder, path: target },
+      () => epoch !== ctx.epoch(),
+    );
+    if (outcome === null) {
       return;
     }
-    if (reply.exit !== 0) {
-      ctx.say(reply.report.trim());
+    if (!outcome.ok) {
+      ctx.say(outcome.report);
       return;
     }
-    listEditor.openExisting(section, key, reply.result.path, reply.result.text);
+    listEditor.openExisting(section, key, outcome.result.path, outcome.text);
   }
 
   /** Open the source grid editor for `round`. */

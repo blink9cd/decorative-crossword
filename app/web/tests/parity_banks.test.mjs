@@ -1,9 +1,10 @@
-// Parity tests for bank, list-editor, and answer/warning features (DCW-P01, P05, P06, P09, P10, P12 dup bank, P13).
+// Parity tests for bank, list-editor, and answer/warning features.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { startApp } from "../js/app.js";
+import { mountBankWorkflow } from "../js/app_banks.js";
 import { LIST_EXTENSIONS } from "../js/paths.js";
 import { mountBanks } from "../js/ui_banks.js";
 import {
@@ -63,7 +64,7 @@ async function open(page) {
   await settle();
 }
 
-test("DCW-P01: save-bank and import-words send session banks", async () => {
+test("save-bank and import-words send session banks", async () => {
   const page = startWith({
     "read-bank": () =>
       envelope("read-bank", {
@@ -107,7 +108,7 @@ test("DCW-P01: save-bank and import-words send session banks", async () => {
   assert.deepEqual(importCall.request.banks, [LOCAL_BANK, EXT_BANK]);
 });
 
-test("DCW-P05 & P10 & P13: copy external bank, surface warnings, and confirmed repair", async () => {
+test("copy external bank, surface warnings, and confirmed repair", async () => {
   let repaired = false;
   const page = startWith({
     "bank-answers": () =>
@@ -184,7 +185,7 @@ test("DCW-P05 & P10 & P13: copy external bank, surface warnings, and confirmed r
   assert.equal(page.doc.getElementById("bank-editor").hidden, false);
 });
 
-test("DCW-P06: LIST_EXTENSIONS matches WORD_LIST_EXTENSIONS and plain-text list editor works", async () => {
+test("LIST_EXTENSIONS matches WORD_LIST_EXTENSIONS and plain-text list editor works", async () => {
   assert.deepEqual(LIST_EXTENSIONS, [
     "json",
     "txt",
@@ -216,7 +217,7 @@ test("DCW-P06: LIST_EXTENSIONS matches WORD_LIST_EXTENSIONS and plain-text list 
   assert.deepEqual(page.app.state.session.gaps.words, ["lists/words.lst"]);
 });
 
-test("DCW-P09 & P12: clue renders as textContent and duplicate banks are rejected", async () => {
+test("clue renders as textContent and duplicate banks are rejected", async () => {
   const bDoc = loadPage().document;
   const bApi = mountBanks(
     bDoc,
@@ -273,4 +274,149 @@ test("DCW-P09 & P12: clue renders as textContent and duplicate banks are rejecte
   await settle();
   assert.deepEqual(dupPage.app.state.session.banks, [LOCAL_BANK, EXT_BANK]);
   assert.match(dupPage.doc.getElementById("status").textContent, /already/i);
+});
+
+test("editList loops chunked read-list replies with offset and expected_sha256 and checks epoch", async () => {
+  const sha = "b".repeat(64);
+  let readCalls = 0;
+  let releaseSecond;
+  const secondGate = new Promise((resolve) => {
+    releaseSecond = resolve;
+  });
+  const page = startWith({
+    "open-project": () =>
+      envelope("open-project", {
+        session: {
+          ...SAMPLE,
+          banks: [LOCAL_BANK, EXT_BANK],
+          current_round: 1,
+          gaps: { ...SAMPLE.gaps, words: ["lists/big.txt"] },
+        },
+        rounds: [1],
+        adopted: false,
+      }),
+    "read-list": async (req) => {
+      readCalls += 1;
+      if (readCalls === 1) {
+        return envelope("read-list", {
+          path: "lists/big.txt",
+          text: "ALPHA\n",
+          next_offset: 6,
+          total_chars: 11,
+          done: false,
+          sha256: sha,
+        });
+      }
+      if (readCalls === 2) {
+        assert.equal(req.offset, 6);
+        assert.equal(req.expected_sha256, sha);
+        return envelope("read-list", {
+          path: "lists/big.txt",
+          text: "BETA\n",
+          next_offset: 11,
+          total_chars: 11,
+          done: true,
+          sha256: sha,
+        });
+      }
+      if (readCalls === 3) {
+        return envelope("read-list", {
+          path: "lists/big.txt",
+          text: "PART1\n",
+          next_offset: 6,
+          total_chars: 12,
+          done: false,
+          sha256: sha,
+        });
+      }
+      await secondGate;
+      return envelope("read-list", {
+        path: "lists/big.txt",
+        text: "PART2\n",
+        next_offset: 12,
+        total_chars: 12,
+        done: true,
+        sha256: sha,
+      });
+    },
+  });
+  await open(page);
+  mouse(
+    page.win,
+    page.doc.getElementById("setting-gaps-words-edit-list"),
+    "click",
+  );
+  await settle();
+  assert.equal(readCalls, 2);
+  assert.equal(page.doc.getElementById("list-editor").hidden, false);
+  assert.equal(
+    page.doc.getElementById("list-editor-text").value,
+    "ALPHA\nBETA\n",
+  );
+
+  // Close editor, start another multi-chunk read, and close the project mid-read.
+  mouse(page.win, page.doc.getElementById("list-editor-close"), "click");
+  mouse(
+    page.win,
+    page.doc.getElementById("setting-gaps-words-edit-list"),
+    "click",
+  );
+  await settle();
+  page.win.pageApp.receive({ event: "menu", item: "close" });
+  releaseSecond();
+  await settle();
+  assert.equal(page.doc.getElementById("list-editor").hidden, true);
+});
+
+test("bank removal ignores stale confirmDiscardEdits after epoch change", async () => {
+  const win = loadPage();
+  const doc = win.document;
+  let currentEpoch = 1;
+  let committed = 0;
+  let resolveConfirm;
+  const workflow = mountBankWorkflow(doc, {
+    state: {
+      folder: FOLDER,
+      session: { ...SAMPLE, banks: [LOCAL_BANK, EXT_BANK] },
+    },
+    ask: async (action) =>
+      action === "read-bank"
+        ? envelope("read-bank", {
+            text: '{"answers":[]}',
+            done: true,
+            sha256: "c".repeat(64),
+          })
+        : envelope("bank-answers", {
+            answers: [],
+            themes: {},
+            bank_errors: [],
+          }),
+    commit: () => {
+      committed += 1;
+    },
+    say: () => {},
+    epoch: () => currentEpoch,
+    setPinAnswers: () => {},
+    confirmDiscard: () =>
+      new Promise((resolve) => {
+        resolveConfirm = resolve;
+      }),
+  });
+  workflow.showProject([LOCAL_BANK, EXT_BANK]);
+  await settle();
+
+  // Open local bank in editor and make it dirty.
+  mouse(win, doc.querySelector(`[aria-label="Edit ${LOCAL_BANK}"]`), "click");
+  await settle();
+  const editorText = doc.getElementById("bank-editor-text");
+  editorText.value = '{"answers":["NEW"]}';
+  editorText.dispatchEvent(new win.Event("input", { bubbles: true }));
+
+  // Click remove on the dirty bank; bump epoch before confirm resolves.
+  mouse(win, doc.querySelector(`[aria-label="Remove ${LOCAL_BANK}"]`), "click");
+  await settle();
+  currentEpoch += 1;
+  resolveConfirm(true);
+  await settle();
+  assert.equal(committed, 0);
 });

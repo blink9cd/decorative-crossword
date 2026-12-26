@@ -241,11 +241,11 @@ def copy_bank(request: cwa_request.Request) -> Answer:
     if request.target is None:
         dest = _unique_bank_target(folder, source.name)
     else:
+        dest = cwa_bank_actions.editable_bank_path(folder, request.target)
         if cwa_paths.is_link(folder / request.target):
             raise cwa_errors.RequestError(
                 f"{request.target} is a link, not a bank file"
             )
-        dest = cwa_bank_actions.editable_bank_path(folder, request.target)
         if os.path.lexists(dest):
             return cwa_bank_actions.refused(
                 f"{dest.relative_to(folder).as_posix()} already exists; "

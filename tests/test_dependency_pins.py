@@ -31,6 +31,7 @@ and importing a module answers only which of its imports happened to run.
 """
 
 import ast
+import importlib.util
 import re
 import sys
 import tempfile
@@ -122,19 +123,44 @@ def _read_pyproject(project: Path) -> dict[str, object]:
         return tomllib.load(handle)
 
 
+def _derived_external_dirs(project: Path) -> list[Path]:
+    """Derive external search dirs via the workspace helper when inside a checkout."""
+    # prose: ignore[python_gate] workspace helper resolved only inside a checkout
+    rel = Path("utilities") / "python_gate" / "python_gate.py"
+    gate = next((a / rel for a in project.parents[:4] if (a / rel).is_file()), None)
+    if gate is None:
+        return []
+    spec = importlib.util.spec_from_file_location("_pg_mypypath", gate)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(spec.name, None)
+    return [Path(entry).resolve() for entry in module.resolve_mypy_paths(project, ())]
+
+
 def _library_names(project: Path) -> frozenset[str]:
     """The module names of the libraries the code finds by an upward search.
 
-    Those are the `.py` files in each `mypy_path` directory that exists outside the
-    project. A listed directory inside it holds the project's own code, which is
-    read file by file instead, so which files may import it stays a question about
-    those files. `$MYPY_CONFIG_FILE_DIR` is the directory holding the
-    `pyproject.toml`, which is the project root.
+    Reads explicit ``[tool.mypy].mypy_path`` entries when present (standalone exports
+    and unit-test fixtures), otherwise derives the external search directories through
+    the workspace helper module. Any directory inside *project* holds the project's own
+    code and is excluded here so file-by-file checks stay authoritative.
     """
     root = project.resolve()
+    configured = _string_array(_read_pyproject(project), "tool", "mypy", "mypy_path")
+    directories = (
+        [
+            Path(entry.replace(_CONFIG_DIR_TOKEN, str(project))).resolve()
+            for entry in configured
+        ]
+        if configured
+        else _derived_external_dirs(root)
+    )
     names: set[str] = set()
-    for entry in _string_array(_read_pyproject(project), "tool", "mypy", "mypy_path"):
-        directory = Path(entry.replace(_CONFIG_DIR_TOKEN, str(project))).resolve()
+    for directory in directories:
         if directory.is_dir() and not directory.is_relative_to(root):
             names.update(path.stem for path in directory.glob("*.py"))
     return frozenset(names)
@@ -207,18 +233,11 @@ def _third_party_imports(scan: _ImportScan, files: set[str]) -> dict[str, list[s
 def _runtime_files(project: Path) -> set[str]:
     """The files the tool runs from, relative to `project`.
 
-    Its entry point, the vendored library beside it, and every module under `src/`.
-    The library counts as its one module file, `stdio_utf8/stdio_utf8.py`, never its
-    folder's tests or their aggregator, which are test code. It counts where it is
-    present, so a scratch project built without it holds the other two alone; were
-    the tool's own copy missing, its import would read as third-party below.
+    Entry point, optional vendored `stdio_utf8/stdio_utf8.py`, and `src/` modules.
     """
-    library = project / "stdio_utf8" / "stdio_utf8.py"
-    files = [
-        project / _ENTRY_POINT,
-        *([library] if library.is_file() else []),
-        *_module_files(project / _RUNTIME_MODULES),
-    ]
+    lib = project / "stdio_utf8" / "stdio_utf8.py"
+    extra = [lib] if lib.is_file() else []
+    files = [project / _ENTRY_POINT, *extra, *_module_files(project / _RUNTIME_MODULES)]
     return {path.relative_to(project).as_posix() for path in files}
 
 

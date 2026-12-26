@@ -1,4 +1,4 @@
-"""Grouped suite: bank parity actions (DCW-P01, DCW-P05, DCW-P09, DCW-P13).
+"""Grouped suite: bank parity actions.
 
 Entry point assumptions: run by the parent aggregator's `load_tests` hook; the
 fixtures import puts every module on `sys.path`, so the file also runs alone.
@@ -43,7 +43,7 @@ def _request(action: str, **fields: object) -> cwa_request.Request:
 
 
 class TestCrossBankThemeValidation(fx.FolderCase):
-    """DCW-P01: save-bank and import-words merge session bank themes."""
+    """save-bank and import-words merge session bank themes."""
 
     def test_save_bank_accepts_secondary_bank_using_session_theme(self) -> None:
         folder = self.project()
@@ -149,7 +149,7 @@ class TestCrossBankThemeValidation(fx.FolderCase):
 
 
 class TestCopyBank(fx.FolderCase):
-    """DCW-P05: copy-bank copies an external bank into the project folder."""
+    """copy-bank copies an external bank into the project folder."""
 
     def test_copies_external_bank_with_auto_and_unique_name(self) -> None:
         folder = self.project()
@@ -249,6 +249,18 @@ class TestCopyBank(fx.FolderCase):
                 )
             )
 
+        ext_link = self.root / "ext_link.json"
+        ext_link.symlink_to(reserved_src)
+        with self.assertRaisesRegex(cwa_errors.RequestError, "resolves outside"):
+            actions.copy_bank(
+                _request(
+                    "copy-bank",
+                    folder=folder,
+                    bank=str(reserved_src),
+                    target="../ext_link.json",
+                )
+            )
+
     def test_refuses_non_json_source_name(self) -> None:
         folder = self.project()
         outside = self.root / "notes.txt"
@@ -258,7 +270,7 @@ class TestCopyBank(fx.FolderCase):
 
 
 class TestBankAnswersMetadata(fx.FolderCase):
-    """DCW-P09: bank-answers preserves clue and rating fields."""
+    """bank-answers preserves clue and rating fields."""
 
     def test_preserves_clue_and_rating_fields(self) -> None:
         folder = self.project()
@@ -298,7 +310,7 @@ class TestBankAnswersMetadata(fx.FolderCase):
 
 
 class TestRepairBank(fx.FolderCase):
-    """DCW-P13: read-bank marks BOM/invalid UTF-8 repairable and repair-bank fixes them."""
+    """read-bank marks BOM/invalid UTF-8 repairable and repair-bank fixes them."""
 
     def test_read_bank_marks_bom_and_invalid_utf8_repairable(self) -> None:
         folder = self.project()

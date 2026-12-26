@@ -10,22 +10,23 @@ export const SAVE_CHUNK_CHARS = 512 * 1024;
 
 /**
  * @typedef {(action: string, request: object) => Promise<any>} AskFn
+ * @typedef {{ok: true, text: string, result: any} | {ok: false, report: string, repairable?: string} | null} ChunkedReadOutcome
  * @typedef {{ok: true, text: string} | {ok: false, report: string, repairable?: string} | null} ReadOutcome
  * @typedef {{ok: true} | {ok: false, report: string} | null} SaveOutcome
  */
 
 /**
- * Read a project-local bank in bounded chunks until `done` is true (or omitted
- * by a legacy single-reply mock). Each stateless `read-bank` call hashes the
- * file to verify `expected_sha256` against mid-read concurrent edits and
- * preserves line endings verbatim. Returns null when canceled or superseded.
+ * Read a project-local file in bounded chunks until `done` is true (or omitted
+ * by a legacy single-reply mock). Each stateless call hashes the file to verify
+ * `expected_sha256` against mid-read concurrent edits and preserves line
+ * endings verbatim. Returns null when canceled or superseded.
  * @param {AskFn} ask
- * @param {string} folder
- * @param {string} bank
+ * @param {string} action
+ * @param {object} baseRequest
  * @param {() => boolean} isStale
- * @returns {Promise<ReadOutcome>}
+ * @returns {Promise<ChunkedReadOutcome>}
  */
-export async function readBankChunked(ask, folder, bank, isStale) {
+export async function readChunked(ask, action, baseRequest, isStale) {
   let text = "";
   let offset = 0;
   /** @type {string | undefined} */
@@ -33,14 +34,13 @@ export async function readBankChunked(ask, folder, bank, isStale) {
   for (;;) {
     const request =
       offset === 0
-        ? { folder, bank }
+        ? baseRequest
         : {
-            folder,
-            bank,
+            ...baseRequest,
             offset,
             ...(sha256 === undefined ? {} : { expected_sha256: sha256 }),
           };
-    const reply = await ask("read-bank", request);
+    const reply = await ask(action, request);
     if (reply === null || isStale()) {
       return null;
     }
@@ -55,17 +55,38 @@ export async function readBankChunked(ask, folder, bank, isStale) {
       sha256 = reply.result.sha256;
     }
     if (reply.result.done !== false) {
-      return { ok: true, text };
+      return { ok: true, text, result: reply.result };
     }
     const next = reply.result.next_offset;
     if (typeof next !== "number" || next <= offset) {
       return {
         ok: false,
-        report: "read-bank returned an invalid chunk offset",
+        report: `${action} returned an invalid chunk offset`,
       };
     }
     offset = next;
   }
+}
+
+/**
+ * Read a project-local bank in bounded chunks until `done` is true.
+ * Returns null when canceled or superseded.
+ * @param {AskFn} ask
+ * @param {string} folder
+ * @param {string} bank
+ * @param {() => boolean} isStale
+ * @returns {Promise<ReadOutcome>}
+ */
+export async function readBankChunked(ask, folder, bank, isStale) {
+  const outcome = await readChunked(
+    ask,
+    "read-bank",
+    { folder, bank },
+    isStale,
+  );
+  return outcome !== null && outcome.ok
+    ? { ok: true, text: outcome.text }
+    : outcome;
 }
 
 /**

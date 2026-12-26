@@ -1,4 +1,4 @@
-// Parity tests for reports, remedies, SVG/JSON export, grid editor, masks, pins, commands, and session reset (DCW-P02, P03, P04, P07, P08, P11, P12, P14).
+// Parity tests for reports, remedies, SVG/JSON export, grid editor, masks, pins, commands, and session reset.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -69,7 +69,7 @@ async function open(page) {
   await settle();
 }
 
-test("DCW-P02 & P03 & P04: full report viewer, remedies, active SVG export, grid JSON export, reveal round", async () => {
+test("full report viewer, remedies, active SVG export, grid JSON export, and reveal round", async () => {
   const page = startWith({
     fill: () =>
       envelope(
@@ -174,7 +174,7 @@ test("DCW-P02 & P03 & P04: full report viewer, remedies, active SVG export, grid
   );
 });
 
-test("DCW-P03: source grid editor clears stray into a new round and external source picker passes source_path", async () => {
+test("source grid editor clears stray into a new round and external source picker passes source_path", async () => {
   const page = startWith({
     "read-grid": () =>
       envelope("read-grid", {
@@ -232,7 +232,7 @@ test("DCW-P03: source grid editor clears stray into a new round and external sou
   );
 });
 
-test("DCW-P07 & P08 & P11 & P12 & P14: mask clear/import, unmasked pin, refusalOption, command mode, validation, delete/reset", async () => {
+test("mask clear/import, unmasked pin, refusalOption, command mode, validation, and delete/reset", async () => {
   assert.equal(MAX_CELL, 1000);
   assert.equal(MIN_RUN, 2);
   assert.match(validateField("cell", 1001, "preview") ?? "", /at most 1000/);
@@ -257,7 +257,7 @@ test("DCW-P07 & P08 & P11 & P12 & P14: mask clear/import, unmasked pin, refusalO
     "--prefer",
   );
 
-  // DCW-P08: unmasked pin coordinates & clearing stale message on remove.
+  // Unmasked pin coordinates and clearing stale message on remove.
   const win = loadPage();
   const doc = win.document;
   const byId = (id) => doc.getElementById(id);
@@ -290,7 +290,7 @@ test("DCW-P07 & P08 & P11 & P12 & P14: mask clear/import, unmasked pin, refusalO
   mouse(win, doc.querySelector('[aria-label="Remove ROSE"]'), "click");
   assert.equal(byId("pin-message").textContent, "");
 
-  // DCW-P07, P11, P12 (absorb_entries), P14 (delete round, reset session).
+  // Mask clearing, command mode, absorb_entries, delete round, and reset session.
   const page = startWith({
     "choose-file": () => ({ path: `${FOLDER}/mask.txt` }),
     "read-mask": () =>

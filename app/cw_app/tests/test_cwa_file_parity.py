@@ -1,4 +1,4 @@
-"""Grouped suite: reports, SVGs, lists, and masks parity (DCW-P02, P04, P06, P07).
+"""Grouped suite: reports, SVGs, lists, and masks parity.
 
 Entry point assumptions: run by the parent aggregator's `load_tests` hook; the
 fixtures import puts every module on `sys.path`, so the file also runs alone.
@@ -36,7 +36,7 @@ def _request(action: str, **fields: object) -> cwa_request.Request:
 
 
 class TestReportsAndSvgPaths(fx.FolderCase):
-    """DCW-P02 and DCW-P04: persisted reports, chunked read-report, and active svg_path."""
+    """Persisted reports, chunked read-report, and active svg_path."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -173,7 +173,7 @@ class TestReportsAndSvgPaths(fx.FolderCase):
 
 
 class TestPlainTextLists(fx.FolderCase):
-    """DCW-P06: read-list and save-list manage companion plain-text lists."""
+    """read-list and save-list manage companion plain-text lists."""
 
     def test_create_read_and_update_list_files(self) -> None:
         folder = self.project()
@@ -246,9 +246,24 @@ class TestPlainTextLists(fx.FolderCase):
                 )
             )
 
+        ext_target = self.root / "ext.txt"
+        ext_target.write_text("HI\n", encoding="utf-8", newline="\n")
+        ext_link = self.root / "ext_link.txt"
+        ext_link.symlink_to(ext_target)
+        with self.assertRaisesRegex(cwa_errors.RequestError, "resolves outside"):
+            file_actions.save_list(
+                _request(
+                    "save-list",
+                    folder=folder,
+                    path="../ext_link.txt",
+                    text="HI\n",
+                    create=True,
+                )
+            )
+
 
 class TestMaskParity(fx.FolderCase):
-    """DCW-P07: read-mask, clearing shape.txt, and gaps skipping mismatched masks."""
+    """read-mask, clearing shape.txt, and gaps skipping mismatched masks."""
 
     def test_read_mask_strips_comments_and_reports_problems(self) -> None:
         folder = self.project()

@@ -1,4 +1,4 @@
-"""Grouped suite: grid editor, source path, commands, and session parity (DCW-P03, P11, P14).
+"""Grouped suite: grid editor, source path, commands, and session parity.
 
 Entry point assumptions: run by the parent aggregator's `load_tests` hook; the
 fixtures import puts every module on `sys.path`, so the file also runs alone.
@@ -37,7 +37,7 @@ def _request(action: str, **fields: object) -> cwa_request.Request:
 
 
 class TestGridEditorAndSourcePath(fx.FolderCase):
-    """DCW-P03: read-grid, save-grid (as a new round), external source_path, GUI remedies."""
+    """read-grid, save-grid (as a new round), external source_path, and GUI remedies."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -146,7 +146,7 @@ class TestGridEditorAndSourcePath(fx.FolderCase):
 
 
 class TestCommandLineModes(fx.FolderCase):
-    """DCW-P11: command-line supports fill, fill-again, gaps, shade, and preview."""
+    """command-line supports fill, fill-again, gaps, shade, and preview."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -208,7 +208,7 @@ class TestCommandLineModes(fx.FolderCase):
 
 
 class TestAdoptDeleteReset(fx.FolderCase):
-    """DCW-P14: grid_source-only adopt, delete-round, and malformed session reset."""
+    """grid_source-only adopt, delete-round, and malformed session reset."""
 
     def test_adopts_unmasked_grid_source_only_folder(self) -> None:
         folder = self.project()

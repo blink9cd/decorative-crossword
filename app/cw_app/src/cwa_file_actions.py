@@ -261,9 +261,9 @@ def _same_file(first: Path, second: Path) -> bool:
 
 def editable_list_path(folder: Path, list_path: str) -> Path:
     """`list_path` resolved inside `folder`, refusing reserved files and bad extensions."""
+    resolved = cwa_paths.inside(folder, Path(list_path))
     if cwa_paths.is_link(folder / list_path):
         raise cwa_errors.RequestError(f"{list_path} is a link, not a list file")
-    resolved = cwa_paths.inside(folder, Path(list_path))
     if resolved == folder:
         raise cwa_errors.RequestError(
             f"{list_path} is the project folder itself, not a list file"

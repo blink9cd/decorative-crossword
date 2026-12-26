@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "decorative-crossword"
-version = "0.3.0"
+version = "0.3.1"
 description = "Offline crossword grid generator: fills a grid from a word bank"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -95,6 +95,7 @@ mypy_path = [
   # the three libraries its modules put on sys.path.
   "$MYPY_CONFIG_FILE_DIR/swift_gate/src",
   "$MYPY_CONFIG_FILE_DIR/pyproject_config",
+  "$MYPY_CONFIG_FILE_DIR/pyproject_config/src",
   "$MYPY_CONFIG_FILE_DIR/venv_prune",
   "$MYPY_CONFIG_FILE_DIR/nested_checkout",
   # The subdirectory conventions pyproject_config's suite imports.

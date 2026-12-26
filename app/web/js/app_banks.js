@@ -1,8 +1,7 @@
 // app_banks.js: bank list, chunked inline editor, and word-list importer workflow.
 //
-// Split out of app.js (matching app_runs.js) so each controller module stays
-// compact and focused. Owns add-bank, chunked read/save of project-local banks,
-// and the in-app word-list / dictionary importer.
+// Owns add-bank, chunked read/save of project-local banks, and the in-app
+// word-list and dictionary importer.
 
 import { readBankChunked, saveBankChunked } from "./bank_io.js";
 import {
@@ -353,12 +352,11 @@ export function mountBankWorkflow(doc, ctx) {
       onAdd: addBank,
       onChange: async (next) => {
         const dirty = banks.dirtyBank();
-        if (
-          dirty !== null &&
-          !next.includes(dirty) &&
-          !(await confirmDiscardEdits(dirty))
-        ) {
-          return;
+        if (dirty !== null && !next.includes(dirty)) {
+          const startEpoch = epoch();
+          if (!(await confirmDiscardEdits(dirty)) || startEpoch !== epoch()) {
+            return;
+          }
         }
         syncBanks(next);
         commit({ banks: next });

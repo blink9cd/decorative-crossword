@@ -23,6 +23,8 @@ import cw_input  # noqa: E402 - on sys.path once the fixtures are imported
 import cw_read_commands  # noqa: E402 - on sys.path once the fixtures are imported
 import cwa_adopt  # noqa: E402 - same bootstrap
 import cwa_envelope  # noqa: E402 - same bootstrap
+import cwa_errors  # noqa: E402 - same bootstrap
+import cwa_paths  # noqa: E402 - same bootstrap
 import cwa_project_actions as actions  # noqa: E402 - same bootstrap
 import cwa_request  # noqa: E402 - same bootstrap
 import cwa_schema  # noqa: E402 - same bootstrap
@@ -180,6 +182,20 @@ class TestAdoptGrid(fx.FolderCase):
         self.assertEqual(answer.result["rounds"], [])
         self.assertIn("could not copy", answer.warnings[0])
 
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW"), "the platform has no O_NOFOLLOW")
+    def test_a_link_swapped_in_after_the_check_is_refused(self) -> None:
+        folder = self.cli_folder()
+        real = folder / "real_grid.json"
+        (folder / "grid_source.json").rename(real)
+        link = folder / "grid_source.json"
+        link.symlink_to(real)
+        real_stat = real.lstat()
+        with (
+            mock.patch.object(Path, "lstat", return_value=real_stat),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not copy"),
+        ):
+            cwa_adopt._read_root_grid(link)
+
     def test_an_oversized_or_growing_grid_is_refused(self) -> None:
         folder = self.cli_folder()
         session = cwa_schema.default_session()
@@ -198,6 +214,61 @@ class TestAdoptGrid(fx.FolderCase):
         ):
             grew = cwa_adopt.adopt(folder, session)
         self.assertIn("maximum input size", grew.warnings[0])
+
+    def test_root_grid_refuses_reparse_point_swap_and_zero_inode(self) -> None:
+        folder = self.cli_folder()
+        grid = folder / "grid_source.json"
+        real_stat = grid.lstat()
+
+        reparse = mock.MagicMock(st_mode=real_stat.st_mode, st_file_attributes=0x400)
+        with (
+            mock.patch.object(Path, "lstat", return_value=reparse),
+            self.assertRaisesRegex(cwa_errors.RequestError, "reparse"),
+        ):
+            cwa_adopt._read_root_grid(grid)
+
+        swapped = mock.MagicMock(
+            st_mode=real_stat.st_mode,
+            st_dev=real_stat.st_dev,
+            st_ino=real_stat.st_ino + 1,
+            st_size=real_stat.st_size,
+        )
+        with (
+            mock.patch.object(os, "fstat", return_value=swapped),
+            self.assertRaisesRegex(cwa_errors.RequestError, "replaced"),
+        ):
+            cwa_adopt._read_root_grid(grid)
+
+        zero_ino = mock.MagicMock(
+            st_mode=real_stat.st_mode,
+            st_dev=real_stat.st_dev,
+            st_ino=0,
+            st_size=real_stat.st_size,
+            st_file_attributes=0,
+        )
+        with (
+            mock.patch.object(cwa_paths, "_O_NOFOLLOW", 0),
+            mock.patch.object(Path, "lstat", return_value=zero_ino),
+            mock.patch.object(os, "fstat", return_value=zero_ino),
+            self.assertRaisesRegex(cwa_errors.RequestError, "swap"),
+        ):
+            cwa_adopt._read_root_grid(grid)
+
+        real_open = os.open
+
+        def deny_grid_open(
+            target: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+            flags: int,
+            *args: object,
+            **kwargs: object,
+        ) -> int:
+            if target == grid:
+                raise PermissionError("denied")
+            return real_open(target, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+        with mock.patch.object(os, "open", side_effect=deny_grid_open):
+            adopted = cwa_adopt.adopt(folder, cwa_schema.default_session())
+        self.assertIn("could not copy", adopted.warnings[0])
 
 
 if __name__ == "__main__":  # pragma: no cover - the suite's direct entry point

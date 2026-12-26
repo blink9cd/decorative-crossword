@@ -242,6 +242,18 @@ h3 {
   overflow: auto;
 }
 
+.answer-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.answer-pager .hint {
+  margin: 0;
+}
+
 .bank-editor {
   display: flex;
   flex-direction: column;
@@ -266,10 +278,18 @@ h3 {
   resize: vertical;
 }
 
-.bank-editor-actions {
+.bank-editor-actions,
+.bank-actions,
+.import-file-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.import-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .pin-form {

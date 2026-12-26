@@ -161,9 +161,20 @@ class TestConformingFill(FillCase):
         line = cwa_project_actions.command_line(
             fx.run_request("command-line", self.folder, session)
         )
+        text = str(line.result["text"])
+        if sys.platform == "win32":
+            # Windows bash on PATH may be WSL (which cannot execute Windows paths and
+            # can hold cwd handles open during cleanup), so run the two && steps directly.
+            mkdir_part, fill_part = text.split(" && ", 1)
+            mkdir_argv = shlex.split(mkdir_part)
+            self.assertEqual(mkdir_argv[:2], ["mkdir", "-p"])
+            (self.folder / mkdir_argv[2]).mkdir(parents=True, exist_ok=True)
+            cmd: list[str] = shlex.split(fill_part)
+        else:
+            cmd = ["bash", "-c", text]
         # reliability: ignore[RL005] leaf: the crossword's CLI runs in-process and spawns nothing
         terminal = subprocess.run(
-            ["bash", "-c", str(line.result["text"])],
+            cmd,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -212,6 +223,19 @@ class TestConformingFill(FillCase):
             cwa_session.shape_text(mask),
         )
 
+    def test_oversize_fill_report_is_truncated_in_reply_but_full_on_disk(self) -> None:
+        with mock.patch.object(cwa_envelope, "REPORT_BUDGET", 200):
+            answer = self.fill()
+        self.assertEqual(answer.exit, 0)
+        self.assertLessEqual(
+            len(answer.render("fill")) + 1, cwa_envelope.MAX_REPLY_BYTES
+        )
+        self.assertTrue(any("truncated" in w for w in answer.warnings))
+        on_disk = (cwa_session.round_dir(self.folder, 1) / "report.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertGreater(len(on_disk), 200)
+
 
 class TestNearMiss(FillCase):
     """A fill that cannot conform still writes its round, and says what it missed."""
@@ -258,6 +282,33 @@ class TestNearMiss(FillCase):
             _listed(answer, "missed"),
         )
 
+    def test_remedy_reread_failure_still_publishes_round_with_warning(self) -> None:
+        session = fx.fast_session()
+        session["pins"] = [
+            fx.PROMISE_PIN,
+            {"answer": "ROSE", "row": 1, "col": 6, "dir": "down"},
+            {"answer": "VOW", "row": None, "col": None, "dir": None},
+        ]
+        real_load_banks = run.cw_bank_merge.load_banks
+        calls = 0
+
+        def vanish_on_reread(paths: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            if calls >= 2:
+                raise OSError("bank vanished")
+            return real_load_banks(paths)
+
+        with mock.patch.object(
+            run.cw_bank_merge, "load_banks", side_effect=vanish_on_reread
+        ):
+            answer = self.fill(session)
+        self.assertEqual(answer.exit, 1)
+        self.assertEqual(answer.result["round"], 1)
+        self.assertEqual(answer.result["remedies"], [])
+        self.assertEqual(self.round_files(1), _ROUND_FILES)
+        self.assertTrue(any("bank vanished" in w for w in answer.warnings))
+
 
 class TestRefusals(FillCase):
     """A refused fill answers exit 2 and leaves no round behind."""
@@ -301,7 +352,7 @@ class TestRefusals(FillCase):
     def test_a_missing_source_round_is_refused(self) -> None:
         answer = self.fill(source_round=4)
         self.assertEqual(answer.exit, 2)
-        self.assertIn("rounds/004/grid_source.json", answer.report)
+        self.assertIn(str(Path("rounds/004/grid_source.json")), answer.report)
         self.assert_no_round()
 
     def test_a_run_stopped_midway_leaves_no_round(self) -> None:
@@ -317,6 +368,30 @@ class TestRefusals(FillCase):
         stale.mkdir()
         (stale / "grid_source.json").write_text("{", encoding="utf-8", newline="\n")
         self.assertEqual(self.fill().exit, 0)
+        self.assertEqual(self.rounds_entries(), ["001"])
+
+    def test_oversized_svg_is_omitted_with_warning_and_oversize_reply_publishes_no_round(
+        self,
+    ) -> None:
+        with mock.patch.object(cwa_envelope, "SVG_BUDGET", 32):
+            answer = self.fill()
+        self.assertEqual(answer.exit, 0)
+        self.assertIsNone(answer.result["svg"])
+        self.assertTrue(any("SVG" in w and "omitted" in w for w in answer.warnings))
+        self.assertEqual(self.rounds_entries(), ["001"])
+
+        # Even without SVG, a reply still exceeding MAX_REPLY_BYTES refuses before publishing.
+        with (
+            mock.patch.object(cwa_envelope, "MAX_REPLY_BYTES", 64),
+            self.assertRaisesRegex(cwa_errors.RequestError, "reply limit"),
+        ):
+            self.fill()
+        with (
+            mock.patch.object(cwa_envelope, "SVG_BUDGET", 32),
+            mock.patch.object(cwa_envelope, "MAX_REPLY_BYTES", 64),
+            self.assertRaisesRegex(cwa_errors.RequestError, "reply limit"),
+        ):
+            self.fill()
         self.assertEqual(self.rounds_entries(), ["001"])
 
 

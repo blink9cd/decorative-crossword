@@ -263,3 +263,16 @@ test("clearing a setting the crossword needs is marked, not kept", () => {
   );
   assert.deepEqual(page.changes, []);
 });
+
+test("applyListPath deduplicates normalized equivalent paths", () => {
+  const page = panel();
+  change(page, "gaps", "words", "./lists/a.txt\n");
+  page.api.applyListPath("gaps", "words", "lists/a.txt");
+  page.api.applyListPath("gaps", "words", "lists//a.txt");
+  assert.deepEqual(page.changes.at(-1)[1].words, ["./lists/a.txt"]);
+  page.api.applyListPath("gaps", "words", "lists/b.txt");
+  assert.deepEqual(page.changes.at(-1)[1].words, [
+    "./lists/a.txt",
+    "lists/b.txt",
+  ]);
+});

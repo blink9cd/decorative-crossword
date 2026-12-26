@@ -14,13 +14,16 @@
 //
 // Paths and file text reach the controls as values, never as markup.
 
+import { normalizeRelPath } from "./paths.js";
 import { SECTION_FIELDS, sectionProblems, validateField } from "./settings.js";
 
 /**
  * @typedef {import("./settings.js").FillField} Field
  * @typedef {Record<string, unknown>} Values
  * @typedef {{onChange: (section: string, values: Values) => void,
- *   chooseFile: () => Promise<string | null>}} SettingsHandlers
+ *   chooseFile: () => Promise<string | null>,
+ *   onEditList?: (section: string, key: string, current: unknown) => void,
+ *   onNewList?: (section: string, key: string) => void}} SettingsHandlers
  */
 
 /** The kinds a list control (one entry per line) edits. */
@@ -215,6 +218,28 @@ export function mountSettings(doc, container, handlers) {
       button.setAttribute("aria-label", `Choose a file for ${spec.label}`);
       button.addEventListener("click", () => choose(section, spec));
       row.append(button);
+      if (handlers.onEditList !== undefined) {
+        const editList = doc.createElement("button");
+        editList.type = "button";
+        editList.id = `${id}-edit-list`;
+        editList.textContent = "Edit list";
+        editList.setAttribute("aria-label", `Edit list for ${spec.label}`);
+        editList.addEventListener("click", () =>
+          handlers.onEditList?.(section, spec.key, values?.[section][spec.key]),
+        );
+        row.append(editList);
+      }
+      if (handlers.onNewList !== undefined) {
+        const newList = doc.createElement("button");
+        newList.type = "button";
+        newList.id = `${id}-new-list`;
+        newList.textContent = "New list";
+        newList.setAttribute("aria-label", `Create list for ${spec.label}`);
+        newList.addEventListener("click", () =>
+          handlers.onNewList?.(section, spec.key),
+        );
+        row.append(newList);
+      }
     }
     row.append(error);
     fields.set(`${section}.${spec.key}`, {
@@ -318,6 +343,26 @@ export function mountSettings(doc, container, handlers) {
       }
       mark(section, spec.key, text, "refusal");
       return true;
+    },
+    /** Mark a specific field by section and key. @param {string} section @param {string} key @param {string} text */
+    markField(section, key, text) {
+      mark(section, key, text, "rule");
+    },
+    /** Set a path/paths control value programmatically and commit. @param {string} section @param {string} key @param {string} path */
+    applyListPath(section, key, path) {
+      const parts = partsOf(section, key);
+      const normalized = normalizeRelPath(path);
+      parts.control.value =
+        parts.spec.kind === "paths" && parts.control.value.trim()
+          ? parts.control.value
+              .split("\n")
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .some((line) => normalizeRelPath(line) === normalized)
+            ? parts.control.value
+            : `${parts.control.value.trimEnd()}\n${path}`
+          : path;
+      changed(section, parts.spec);
     },
   };
 }

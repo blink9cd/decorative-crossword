@@ -5,6 +5,18 @@
 // relative and the folder stays movable; one chosen elsewhere stays absolute,
 // because the page cannot know a relative route that survives a move.
 
+/** Plain-text word list and dictionary extensions offered by importers and editors. */
+export const WORD_LIST_EXTENSIONS = Object.freeze([
+  "txt",
+  "lst",
+  "dict",
+  "words",
+  "csv",
+]);
+
+/** Setting file chooser extensions: JSON banks plus all plain-text list types. */
+export const LIST_EXTENSIONS = Object.freeze(["json", ...WORD_LIST_EXTENSIONS]);
+
 /**
  * `path` relative to `folder` when it lies inside it, else `path` unchanged.
  * @param {string} folder an absolute folder, with or without a trailing slash
@@ -37,6 +49,46 @@ export function isInsideProject(folder, path) {
     }
   }
   return depth > 0;
+}
+
+/**
+ * Normalize a slash-separated path by collapsing `.`, `..`, and duplicate `/`.
+ * @param {string} path
+ */
+export function normalizeRelPath(path) {
+  const isAbs = path.startsWith("/");
+  /** @type {string[]} */
+  const parts = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") {
+      continue;
+    }
+    if (part === "..") {
+      if (parts.length > 0 && parts.at(-1) !== "..") {
+        parts.pop();
+      } else if (!isAbs) {
+        parts.push("..");
+      }
+    } else {
+      parts.push(part);
+    }
+  }
+  return (isAbs ? "/" : "") + parts.join("/");
+}
+
+/**
+ * Canonicalize `path` relative to `folder` when inside it, collapsing `.`, `..`, and `//`.
+ * @param {string | null} folder
+ * @param {string} path
+ */
+export function canonicalBankPath(folder, path) {
+  const normalized = normalizeRelPath(path);
+  if (folder === null) {
+    return normalized;
+  }
+  return normalizeRelPath(
+    projectRelative(normalizeRelPath(folder), normalized),
+  );
 }
 
 /**

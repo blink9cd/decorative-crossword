@@ -43,6 +43,7 @@ handed, and every tuple returned keeps that sequence's order.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from types import MappingProxyType
@@ -50,6 +51,11 @@ from types import MappingProxyType
 import cw_bank
 import cw_grid
 import cw_place
+
+#: Maximum fragment->answer postings materialized eagerly by `holders_by_fragment`.
+#: Exceeding this cap stops eager materialization and returns a bounded-memory
+#: lazy Mapping so large (up to 32 MiB) banks cannot OOM before node 1.
+MAX_FRAGMENT_POSTINGS = 1_000_000
 
 
 def _line(rows: Sequence[str], run: cw_grid.Run) -> tuple[str, int]:
@@ -152,8 +158,78 @@ def placements_over(
     return found
 
 
+class _LazyHolders(Mapping[str, tuple[str, ...]]):
+    """On-demand fragment->holders Mapping when eager indexing exceeds the cap.
+
+    Returns the exact same ordered tuple of longer answers holding a fragment
+    as the eager table. Its LRU cache is bounded by total cached posting count
+    (`max_postings`, with each entry weighing `max(1, len(holders))`) rather
+    than entry count alone, and skips caching single tuples larger than
+    `max(1, max_postings // 4)` so one wide fragment cannot evict the rest.
+    """
+
+    def __init__(
+        self,
+        answers: tuple[str, ...],
+        *,
+        max_postings: int = MAX_FRAGMENT_POSTINGS,
+    ) -> None:
+        self._answers = answers
+        self._max_postings = max(1, max_postings)
+        self._max_entry_postings = max(1, self._max_postings // 4)
+        self._cache: OrderedDict[str, tuple[str, ...]] = OrderedDict()
+        self._cached_postings = 0
+
+    def _lookup(self, fragment: str) -> tuple[str, ...]:
+        if len(fragment) < cw_grid.MIN_RUN:
+            return ()
+        cached = self._cache.get(fragment)
+        if cached is not None:
+            self._cache.move_to_end(fragment)
+            return cached
+        found = tuple(
+            answer
+            for answer in self._answers
+            if len(answer) > len(fragment) and fragment in answer
+        )
+        weight = max(1, len(found))
+        if weight <= self._max_entry_postings:
+            while self._cached_postings + weight > self._max_postings:
+                _, evicted = self._cache.popitem(last=False)
+                self._cached_postings -= max(1, len(evicted))
+            self._cache[fragment] = found
+            self._cached_postings += weight
+        return found
+
+    def __getitem__(self, fragment: str) -> tuple[str, ...]:
+        found = self._lookup(fragment)
+        if not found:
+            raise KeyError(fragment)
+        return found
+
+    def _all_fragments(self) -> tuple[str, ...]:
+        return tuple(
+            dict.fromkeys(
+                answer[start:end]
+                for answer in self._answers
+                for start in range(len(answer))
+                for end in range(start + cw_grid.MIN_RUN, len(answer) + 1)
+                if end - start < len(answer)
+            )
+        )
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._all_fragments())
+
+    def __len__(self) -> int:
+        return len(self._all_fragments())
+
+
 def holders_by_fragment(
-    answers: Sequence[str], *, longest: int
+    answers: Sequence[str],
+    *,
+    longest: int,
+    max_postings: int = MAX_FRAGMENT_POSTINGS,
 ) -> Mapping[str, tuple[str, ...]]:
     """Every fragment of two or more letters, mapped to the longer answers holding it.
 
@@ -170,18 +246,29 @@ def holders_by_fragment(
     it, and indexing it costs every substring it has: about L**3 / 6 characters,
     built before the first node, where no budget is read.
 
+    Materialization is capped at `max_postings` total fragment->answer entries
+    (`MAX_FRAGMENT_POSTINGS` by default): if a huge bank would exceed that cap,
+    indexing stops early and returns a bounded-memory lazy Mapping that answers
+    the exact same tuples on demand without OOM.
+
     Keys and holders keep the order given; nothing reads an order from them anyway,
     since `step_allowed` only asks whether any holder lies over the run.
     """
     table: dict[str, list[str]] = {}
-    placeable = (answer for answer in answers if len(answer) <= longest)
-    for answer in dict.fromkeys(placeable):
+    placeable = tuple(
+        dict.fromkeys(answer for answer in answers if len(answer) <= longest)
+    )
+    postings = 0
+    for answer in placeable:
         fragments = dict.fromkeys(
             answer[start:end]
             for start in range(len(answer))
             for end in range(start + cw_grid.MIN_RUN, len(answer) + 1)
             if end - start < len(answer)
         )
+        postings += len(fragments)
+        if postings > max_postings:
+            return _LazyHolders(placeable, max_postings=max_postings)
         for fragment in fragments:
             table.setdefault(fragment, []).append(answer)
     return MappingProxyType({key: tuple(found) for key, found in table.items()})

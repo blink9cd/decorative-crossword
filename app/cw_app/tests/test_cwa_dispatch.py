@@ -22,9 +22,9 @@ import cwa_request  # noqa: E402 - same bootstrap
 
 
 class TestRegistry(unittest.TestCase):
-    """Twelve actions are named, and each has its handler."""
+    """Twenty-three actions are named, and each has its handler."""
 
-    def test_the_twelve_action_names(self) -> None:
+    def test_the_action_names(self) -> None:
         self.assertEqual(
             cwa_dispatch.ACTION_NAMES,
             (
@@ -35,6 +35,17 @@ class TestRegistry(unittest.TestCase):
                 "bank-answers",
                 "read-bank",
                 "save-bank",
+                "copy-bank",
+                "repair-bank",
+                "import-words",
+                "read-report",
+                "read-list",
+                "save-list",
+                "read-mask",
+                "read-grid",
+                "save-grid",
+                "delete-round",
+                "reset-session",
                 "command-line",
                 "fill",
                 "gaps",
@@ -124,6 +135,63 @@ class TestEnvelope(unittest.TestCase):
             answer.render("check-mask"),
             cwa_envelope.envelope("check-mask", 0, "ok\n", (), {"a": 1}),
         )
+
+    def test_envelope_raises_reply_too_large_when_over_limit(self) -> None:
+        with self.assertRaises(cwa_envelope.ReplyTooLargeError):
+            cwa_envelope.envelope(
+                "open-project", 0, "x" * cwa_envelope.MAX_REPLY_BYTES, (), {}
+            )
+
+    def test_bounded_helpers_cut_oversize_text_and_lists(self) -> None:
+        report, warnings = cwa_envelope.bounded_report(
+            "x" * (cwa_envelope.REPORT_BUDGET + 500)
+        )
+        self.assertLessEqual(
+            cwa_envelope.encoded_size(report), cwa_envelope.REPORT_BUDGET
+        )
+        self.assertEqual(len(warnings), 1)
+        reason = cwa_envelope.bounded_reason("y" * (cwa_envelope.REASON_BUDGET + 500))
+        self.assertLessEqual(
+            cwa_envelope.encoded_size(reason + "\n"), cwa_envelope.REASON_BUDGET
+        )
+        kept, found_warnings = cwa_envelope.bounded_found(
+            [{"word": "ALPHA", "cells": [[0, 0]]} for _ in range(100)],
+            budget=200,
+        )
+        self.assertLess(len(kept), 100)
+        self.assertEqual(len(found_warnings), 1)
+
+
+class TestOversizeDispatch(fx.FolderCase):
+    """`cwa_dispatch.answer` never emits a reply exceeding `MAX_REPLY_BYTES`."""
+
+    def test_oversize_open_project_becomes_bounded_exit_two_refusal(self) -> None:
+        folder = self.project()
+        session = {
+            "schema": 1,
+            "banks": [f"b{i}.json" for i in range(100_000)],
+        }
+        (folder / "session.json").write_text(
+            json.dumps(session), encoding="utf-8", newline="\n"
+        )
+        request = cwa_request.parse_request(
+            "open-project", json.dumps({"folder": str(folder)}).encode("utf-8")
+        )
+        raw = cwa_dispatch.answer(request)
+        self.assertLessEqual(len(raw) + 1, cwa_envelope.MAX_REPLY_BYTES)
+        reply = json.loads(raw)
+        self.assertEqual((reply["exit"], reply["result"]), (2, {}))
+        self.assertIn("reply limit", reply["report"])
+
+    def test_huge_request_error_is_bounded(self) -> None:
+        folder = self.root / ("x" * (cwa_envelope.REASON_BUDGET + 100))
+        request = cwa_request.parse_request(
+            "open-project", json.dumps({"folder": str(folder)}).encode("utf-8")
+        )
+        raw = cwa_dispatch.answer(request)
+        self.assertLessEqual(len(raw) + 1, cwa_envelope.MAX_REPLY_BYTES)
+        reply = json.loads(raw)
+        self.assertEqual(reply["exit"], 2)
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

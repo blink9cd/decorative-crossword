@@ -63,6 +63,10 @@
   const projects = new Map();
   /** @type {Map<string, string>} */
   const bankTexts = new Map();
+  /** @type {Map<string, {nextIndex: number, bank: string, text: string}>} */
+  const stagedSaves = new Map();
+  /** @type {Map<string, string>} */
+  const wordLists = new Map();
   let backendInFlight = 0;
   /** @type {Record<string, {promise: Promise<void>, release: () => void, stoppable: boolean}>} */
   const held = {};
@@ -119,7 +123,7 @@
     return { ...sample, banks: [], mask: [], pins: [], current_round: 0 };
   }
 
-  async function bankAnswers(folder, paths) {
+  async function bankAnswers(folder, paths, offset = 0, limit = 200) {
     const answers = [];
     const themes = {};
     const errors = [];
@@ -157,11 +161,29 @@
         }
       }
     }
+    const errResult = {
+      answers: [],
+      themes: {},
+      bank_errors: errors,
+      offset: 0,
+      total_answers: 0,
+      next_offset: 0,
+      has_more: false,
+    };
     if (errors.length > 0) {
-      const result = { answers: [], themes: {}, bank_errors: errors };
-      return envelope("bank-answers", result, 2, `${errors.join("\n")}\n`);
+      return envelope("bank-answers", errResult, 2, `${errors.join("\n")}\n`);
     }
-    return envelope("bank-answers", { answers, themes, bank_errors: [] });
+    const page = answers.slice(offset, offset + limit);
+    const nextOffset = offset + page.length;
+    return envelope("bank-answers", {
+      answers: page,
+      themes,
+      bank_errors: [],
+      offset,
+      total_answers: answers.length,
+      next_offset: nextOffset,
+      has_more: nextOffset < answers.length,
+    });
   }
 
   async function newProject(folder) {
@@ -185,12 +207,11 @@
         `${folder} is not a project folder\n`,
       );
     }
-    const result = {
+    return envelope("open-project", {
       session: project.session,
       rounds: project.rounds,
       adopted: false,
-    };
-    return envelope("open-project", result);
+    });
   }
 
   const BACKEND = {
@@ -211,23 +232,124 @@
         errors.length ? 2 : 0,
       );
     },
-    "bank-answers": (request) => bankAnswers(request.folder, request.banks),
+    "bank-answers": (request) =>
+      bankAnswers(request.folder, request.banks, request.offset, request.limit),
     "read-bank": async (request) => {
       const text = bankTexts.get(`${request.folder}\0${request.bank}`);
       if (text === undefined) {
         return envelope("read-bank", {}, 2, `could not read ${request.bank}\n`);
       }
-      return envelope("read-bank", { text });
+      return envelope("read-bank", {
+        text,
+        next_offset: text.length,
+        total_chars: text.length,
+        done: true,
+      });
     },
     "save-bank": async (request) => {
+      let fullText = request.text;
+      if (request.chunk_id !== undefined) {
+        const stageKey = `${request.folder}\0${request.chunk_id}`;
+        const prior = stagedSaves.get(stageKey);
+        if (request.chunk_index === 0) {
+          stagedSaves.set(stageKey, {
+            nextIndex: 1,
+            bank: request.bank,
+            text: request.text,
+          });
+        } else if (
+          prior === undefined ||
+          prior.bank !== request.bank ||
+          prior.nextIndex !== request.chunk_index
+        ) {
+          stagedSaves.delete(stageKey);
+          const msg = `unexpected chunk ${request.chunk_index} for ${request.bank}\n`;
+          return envelope("save-bank", {}, 2, msg);
+        } else {
+          stagedSaves.set(stageKey, {
+            nextIndex: prior.nextIndex + 1,
+            bank: prior.bank,
+            text: prior.text + request.text,
+          });
+        }
+        fullText = stagedSaves.get(stageKey).text;
+        if (request.done === false) {
+          const msg = `staged chunk ${request.chunk_index} for ${request.bank}\n`;
+          return envelope(
+            "save-bank",
+            { staged_bytes: fullText.length },
+            0,
+            msg,
+          );
+        }
+        stagedSaves.delete(stageKey);
+      }
       try {
-        JSON.parse(request.text);
+        JSON.parse(fullText);
       } catch (error) {
         const msg = `bank file ${request.bank} is not valid JSON: ${error.message}\n`;
         return envelope("save-bank", {}, 2, msg);
       }
-      bankTexts.set(`${request.folder}\0${request.bank}`, request.text);
+      bankTexts.set(`${request.folder}\0${request.bank}`, fullText);
       return envelope("save-bank", {}, 0, `saved ${request.bank}\n`);
+    },
+    "import-words": async (request) => {
+      const bankName = String(request.bank).replace(/^\.\//, "");
+      const key = `${request.folder}\0${bankName}`;
+      const existing = request.create ? null : bankTexts.get(key);
+      const bank = existing
+        ? JSON.parse(existing)
+        : { themes: {}, entries: [] };
+      const gridForm = (word) => word.replace(/[\s'-]+/g, "");
+      const spelling =
+        /^'?[A-Z]+(?:'[A-Z]+)*'?(?:[ -]'?[A-Z]+(?:'[A-Z]+)*'?)*$/;
+      const seen = new Set(bank.entries.map((e) => gridForm(e.answer)));
+      const rawText =
+        request.source_path !== undefined
+          ? (wordLists.get(request.source_path) ?? "")
+          : (request.words_text ?? "");
+      const lines = rawText.split(/\r?\n/);
+      let imported = 0;
+      let duplicates = 0;
+      let invalid = 0;
+      const invalidSamples = [];
+      lines.forEach((raw, idx) => {
+        const s = raw.trim();
+        if (!s || s.startsWith("#")) return;
+        const word = s.replace(/\s+/g, " ").toUpperCase();
+        const grid = gridForm(word);
+        if (!spelling.test(word) || grid.length < 2) {
+          invalid += 1;
+          invalidSamples.push({
+            line: idx + 1,
+            text: s,
+            reason: "invalid word",
+          });
+          return;
+        }
+        if (seen.has(grid)) {
+          duplicates += 1;
+          return;
+        }
+        seen.add(grid);
+        bank.entries.push({ answer: word });
+        imported += 1;
+      });
+      const summary = {
+        bank: bankName,
+        created: Boolean(request.create),
+        imported,
+        duplicates,
+        invalid,
+        invalid_samples: invalidSamples,
+        total_entries: bank.entries.length,
+      };
+      if (request.create && imported === 0) {
+        const msg = `no valid words to import into ${bankName}\n`;
+        return envelope("import-words", summary, 2, msg);
+      }
+      bankTexts.set(key, JSON.stringify(bank, null, 2) + "\n");
+      return envelope("import-words", summary);
     },
     "command-line": async () =>
       envelope("command-line", {
@@ -364,6 +486,9 @@
     },
     setBank(folder, bank, text) {
       bankTexts.set(`${folder}\0${bank}`, text);
+    },
+    setWordList(path, text) {
+      wordLists.set(path, text);
     },
   };
 

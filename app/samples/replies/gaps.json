@@ -202,7 +202,10 @@
           ],
           "new_answers": 2
         }
-      ]
+      ],
+      "svg_path": ".reports/last-gaps.svg",
+      "report_path": ".reports/last-gaps.txt",
+      "report_truncated": false
     }
   }
 }

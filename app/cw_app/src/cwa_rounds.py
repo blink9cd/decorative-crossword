@@ -26,6 +26,12 @@ import cwa_errors
 import cwa_paths
 import cwa_session
 
+#: The file a round keeps its report in.
+REPORT_FILE = "report.txt"
+
+#: The file a round keeps its command line in.
+COMMAND_FILE = "command.txt"
+
 #: How a draft's name begins. The leading dot keeps it out of a Finder listing,
 #: and no round's three-digit name can begin this way.
 DRAFT_PREFIX = ".draft-"

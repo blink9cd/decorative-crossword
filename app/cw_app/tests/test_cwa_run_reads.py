@@ -15,12 +15,15 @@ import sys
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cwa_fixtures as fx  # noqa: E402 - bootstraps every import below
 
-import cwa_envelope  # noqa: E402 - on sys.path once the fixtures are imported
+import cw_shade  # noqa: E402 - on sys.path once the fixtures are imported
+import cwa_cli_run  # noqa: E402 - same bootstrap
+import cwa_envelope  # noqa: E402 - same bootstrap
 import cwa_errors  # noqa: E402 - same bootstrap
 import cwa_run_actions as run  # noqa: E402 - same bootstrap
 import cwa_session  # noqa: E402 - same bootstrap
@@ -109,7 +112,7 @@ class TestGaps(ReadCase):
     def test_a_missing_round_is_refused(self) -> None:
         answer = self.act("gaps", number=9)
         self.assertEqual((answer.exit, answer.result), (2, {}))
-        self.assertIn("rounds/009/grid_source.json", answer.report)
+        self.assertIn(str(Path("rounds/009/grid_source.json")), answer.report)
         self.assert_rounds_unchanged()
 
     def test_a_mask_with_problems_is_refused(self) -> None:
@@ -158,6 +161,40 @@ class TestShade(ReadCase):
         self.assertIn("give exactly one of --words", answer.report)
         self.assert_rounds_unchanged()
 
+    def test_shade_runs_search_and_place_word_only_once(self) -> None:
+        (self.folder / "words.txt").write_text(
+            "ROSE\nZEBRA\n", encoding="utf-8", newline="\n"
+        )
+        with mock.patch.object(
+            cw_shade, "search_hidden_words", wraps=cw_shade.search_hidden_words
+        ) as spy_search:
+            list_answer = self.act(
+                "shade", shade={"words": "words.txt", "min_length": 4}
+            )
+        self.assertEqual(list_answer.exit, 0)
+        self.assertEqual(spy_search.call_count, 1)
+
+        with mock.patch.object(
+            cw_shade, "place_word", wraps=cw_shade.place_word
+        ) as spy_place:
+            word_answer = self.act("shade", shade={"word": "rose"})
+        self.assertEqual(word_answer.exit, 0)
+        self.assertEqual(spy_place.call_count, 1)
+
+    def test_shade_bounds_oversize_found_list_and_report(self) -> None:
+        (self.folder / "words.txt").write_text("ROSE\n", encoding="utf-8", newline="\n")
+        with (
+            mock.patch.object(cwa_envelope, "REPORT_BUDGET", 120),
+            mock.patch.object(cwa_envelope, "FOUND_BUDGET", 10),
+        ):
+            answer = self.act("shade", shade={"words": "words.txt", "min_length": 4})
+        self.assertEqual(answer.exit, 0)
+        self.assertLessEqual(
+            len(answer.render("shade")) + 1, cwa_envelope.MAX_REPLY_BYTES
+        )
+        self.assertEqual(answer.result["found"], [])
+        self.assertTrue(any("truncated" in w for w in answer.warnings))
+
 
 class TestPreview(ReadCase):
     """`preview` draws the round again, at the session's cell size."""
@@ -200,6 +237,86 @@ class TestPreview(ReadCase):
         answer = self.act("preview", preview={"cell": 100000})
         self.assertEqual((answer.exit, answer.result), (2, {}))
         self.assert_rounds_unchanged()
+
+    def test_preview_bounds_oversize_report_and_warnings(self) -> None:
+        huge_out = "x" * 600
+        many_warnings = "\n".join(f"warning line {i}" for i in range(60)) + "\n"
+        captured = cwa_cli_run.Captured(exit=0, stdout=huge_out, stderr=many_warnings)
+        with (
+            mock.patch.object(cwa_cli_run, "run_captured", return_value=captured),
+            mock.patch.object(cwa_envelope, "REPORT_BUDGET", 200),
+            mock.patch.object(cwa_envelope, "WARNINGS_BUDGET", 220),
+        ):
+            answer = self.act("preview")
+        self.assertEqual(answer.exit, 0)
+        self.assertLessEqual(cwa_envelope.encoded_size(answer.report), 200)
+        self.assertLess(len(answer.warnings), 60)
+        self.assertTrue(
+            any("warnings" in w and "truncated" in w for w in answer.warnings)
+        )
+        self.assertTrue(
+            any("report" in w and "truncated" in w for w in answer.warnings)
+        )
+
+    def test_preview_omits_oversized_svg_with_warning(self) -> None:
+        with mock.patch.object(cwa_envelope, "SVG_BUDGET", 32):
+            answer = self.act("preview")
+        self.assertEqual(answer.exit, 0)
+        self.assertIsNone(answer.result["svg"])
+        self.assertIs(answer.result.get("svg_omitted"), True)
+        self.assertTrue(any("SVG" in w and "omitted" in w for w in answer.warnings))
+
+    def test_word_list_shade_with_warning_does_not_mark_svg_omitted(self) -> None:
+        words = self.folder / "words.txt"
+        words.write_text("PROMISE\n", encoding="utf-8", newline="\n")
+        grid = cwa_session.round_dir(self.folder, 1) / "grid_source.json"
+        document = json.loads(grid.read_text(encoding="utf-8"))
+        document["rows"][3] = document["rows"][3][:9] + "Q" + document["rows"][3][10:]
+        grid.write_text(json.dumps(document), encoding="utf-8", newline="\n")
+        answer = self.act("shade", shade={"words": "words.txt"})
+        self.assertEqual(answer.exit, 0)
+        self.assertIsNone(answer.result["svg"])
+        self.assertNotIn("svg_omitted", answer.result)
+        self.assertTrue(answer.warnings)
+
+    def test_gaps_shade_and_preview_omit_svg_when_envelope_exceeds_reply_limit(
+        self,
+    ) -> None:
+        cases: tuple[tuple[str, dict[str, dict[str, object]]], ...] = (
+            ("preview", {}),
+            ("gaps", {}),
+            ("shade", {"shade": {"word": "PROMISE"}}),
+        )
+        for action, extra in cases:
+            full = self.act(action, 1, **extra)
+            self.assertIsNotNone(full.result["svg"])
+            full_len = len(full.render(action))
+            no_svg_answer = cwa_envelope.Answer(
+                exit=full.exit,
+                report=full.report,
+                result={**full.result, "svg": None, "svg_omitted": True},
+                warnings=(*full.warnings, cwa_envelope.SVG_OMITTED_WARNING),
+            )
+            tight_limit = len(no_svg_answer.render(action)) + 64
+            self.assertLess(tight_limit, full_len)
+            with (
+                self.subTest(action=action),
+                mock.patch.object(cwa_envelope, "MAX_REPLY_BYTES", tight_limit),
+            ):
+                fitted = self.act(action, 1, **extra)
+                self.assertEqual(fitted.exit, 0)
+                self.assertIsNone(fitted.result["svg"])
+                self.assertIs(fitted.result.get("svg_omitted"), True)
+                self.assertTrue(
+                    any("SVG" in w and "omitted" in w for w in fitted.warnings)
+                )
+                self.assertLessEqual(len(fitted.render(action)) + 1, tight_limit)
+            with (
+                self.subTest(action=f"{action}-too-small"),
+                mock.patch.object(cwa_envelope, "MAX_REPLY_BYTES", 64),
+                self.assertRaisesRegex(cwa_errors.RequestError, "reply limit"),
+            ):
+                self.act(action, 1, **extra)
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 
 import cw_answer
 import cw_command_base
@@ -183,10 +184,17 @@ def _require_placeable_word(
     return placement
 
 
+#: What `run_shade` shows a caller once it has reported: the placements the report
+#: listed (the single placed word for `--word`, or the `top`-capped ranked
+#: candidates for `--words`, empty on exit 1).
+ShadeObserver = Callable[[tuple[cw_shade.Placement, ...]], None]
+
+
 def _shade_one_word(
     args: argparse.Namespace,
     document: cw_grid_document.GridDocument,
     config: cw_config.ShadeConfig,
+    observe: ShadeObserver | None,
 ) -> int:
     """Place `--word`, draw it where asked, and report it. Always exit 0 or raise.
 
@@ -211,6 +219,8 @@ def _shade_one_word(
             ),
         )
     print(cw_shade_report.render_placement_report(placement), file=sys.stdout)
+    if observe is not None:
+        observe((placement,))
     return 0
 
 
@@ -218,6 +228,7 @@ def _shade_search(
     args: argparse.Namespace,
     document: cw_grid_document.GridDocument,
     config: cw_config.ShadeConfig,
+    observe: ShadeObserver | None,
 ) -> int:
     """Rank `--words` against the grid and report: 0 with candidates, 1 without.
 
@@ -243,10 +254,12 @@ def _shade_search(
         cw_shade_report.render_search_report(document.rows, result, config, skipped),
         file=sys.stdout,
     )
+    if observe is not None:
+        observe(cw_shade_report.shown_candidates(result, config.top))
     return 0 if result.candidates else 1
 
 
-def _shade(args: argparse.Namespace) -> int:
+def _shade(args: argparse.Namespace, observe: ShadeObserver | None) -> int:
     """Run `shade` and return its exit code, or raise one of `cw_command_base.REFUSALS`.
 
     The validate half of `validate -> act -> record`, in the order a refusal is
@@ -264,8 +277,8 @@ def _shade(args: argparse.Namespace) -> int:
     )
     document = cw_command_base.load_source(args.tool, args.source)
     if config.word is not None:
-        return _shade_one_word(args, document, config)
-    return _shade_search(args, document, config)
+        return _shade_one_word(args, document, config, observe)
+    return _shade_search(args, document, config, observe)
 
 
 def run_preview(args: argparse.Namespace) -> int:
@@ -276,9 +289,14 @@ def run_preview(args: argparse.Namespace) -> int:
         return cw_command_base.refuse(args.tool, exc)
 
 
-def run_shade(args: argparse.Namespace) -> int:
-    """Find or place a hidden word: 0 found, 1 searched and found none, 2 refused."""
+def run_shade(args: argparse.Namespace, observe: ShadeObserver | None = None) -> int:
+    """Find or place a hidden word: 0 found, 1 searched and found none, 2 refused.
+
+    `observe`, when given, is shown the reported placements once the run has
+    reported (exit 0 or 1), so a caller reads its result in one pass without
+    re-running the search.
+    """
     try:
-        return _shade(args)
+        return _shade(args, observe)
     except cw_command_base.REFUSALS as exc:
         return cw_command_base.refuse(args.tool, exc)

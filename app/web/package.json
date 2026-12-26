@@ -1,6 +1,6 @@
 {
   "name": "decorative-crossword-app-web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "The Decorative Crossword app's page: plain ES modules served under the app's own page-app:// scheme inside its window. No runtime dependencies; the devDependencies are the lint, unit-test, and browser-check tools only.",

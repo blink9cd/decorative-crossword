@@ -52,12 +52,19 @@ def _case_folds(directory: Path) -> bool:
     """Whether `directory`'s filesystem folds filename case.
 
     On a platform whose `os.path.normcase` folds case (Windows), that answers
-    directly. Elsewhere, walks up to the first path component that holds a cased
-    letter and asks the filesystem whether its case-swapped spelling names the
-    same inode.
+    directly; elsewhere the disk is asked.
     """
     if os.path.normcase("A") == os.path.normcase("a"):  # pragma: only-on win32
         return True
+    return _disk_folds_case(directory)  # pragma: only-on posix
+
+
+def _disk_folds_case(directory: Path) -> bool:
+    """Whether `directory`'s disk opens one file under both cases of its name.
+
+    Walks up to the first path component that holds a cased letter and asks the
+    filesystem whether its case-swapped spelling names the same inode.
+    """
     current = directory
     while current.name and current.name.swapcase() == current.name:
         current = current.parent
@@ -114,7 +121,7 @@ def _location_fault(flag: str, path: Path) -> str | None:
         if not path.parent.is_dir():
             return f"{flag} {path} is in a directory that does not exist: {path.parent}"
         return None
-    except NotADirectoryError:
+    except NotADirectoryError:  # pragma: only-on posix - Windows says not found
         return f"{flag} {path} is in a directory that does not exist: {path.parent}"
     except OSError as exc:
         return f"cannot check {flag} {path}: {exc}"

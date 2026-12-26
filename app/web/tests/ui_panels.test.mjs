@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { mountBanks, moveBank } from "../js/ui_banks.js";
-import { findAnswer, mountPins } from "../js/ui_pins.js";
+import { ANSWER_PAGE_SIZE, mountBanks, moveBank } from "../js/ui_banks.js";
+import { findAnswer, MAX_PIN_CHOICES, mountPins } from "../js/ui_pins.js";
 import { loadPage, mouse } from "./dom_helpers.mjs";
 
 const texts = (doc, selector) =>
@@ -22,6 +22,10 @@ function banksPanel(canEdit = () => true) {
       errors: byId("bank-errors"),
       themes: byId("theme-list"),
       answers: byId("answer-list"),
+      answerPager: byId("answer-pager"),
+      answerCount: byId("answer-count"),
+      answerPrev: byId("answer-prev"),
+      answerNext: byId("answer-next"),
       editor: byId("bank-editor"),
       editorLabel: byId("bank-editor-label"),
       editorText: byId("bank-editor-text"),
@@ -36,6 +40,7 @@ function banksPanel(canEdit = () => true) {
       onChange: (banks) => events.push(banks),
       onEdit: (path) => events.push(["edit", path]),
       onSave: (path, text) => events.push(["save", path, text]),
+      onAnswerPage: (offset) => events.push(["page", offset]),
     },
   );
   return { win, doc, api, events };
@@ -130,6 +135,145 @@ test("the banks' themes, answers, and errors show as text", () => {
   );
 });
 
+test("bank answers paginate and cap rendered DOM items without freezing", () => {
+  const { win, doc, api, events } = banksPanel();
+  const pager = doc.getElementById("answer-pager");
+  const count = doc.getElementById("answer-count");
+  const prev = doc.getElementById("answer-prev");
+  const next = doc.getElementById("answer-next");
+
+  // Unpaginated huge payload is still capped at ANSWER_PAGE_SIZE DOM nodes.
+  const huge = Array.from({ length: ANSWER_PAGE_SIZE + 50 }, (_, i) => ({
+    answer: `W${i}`,
+    theme: null,
+    written: `W${i}`,
+  }));
+  api.showContents({ answers: huge, themes: {}, bank_errors: [] });
+  assert.equal(
+    doc.querySelectorAll("#answer-list li").length,
+    ANSWER_PAGE_SIZE,
+  );
+  assert.equal(pager.hidden, false);
+  assert.equal(
+    count.textContent,
+    `Showing 1-${ANSWER_PAGE_SIZE} of ${ANSWER_PAGE_SIZE + 50}`,
+  );
+  assert.equal(prev.disabled, true);
+  assert.equal(next.disabled, false);
+
+  // Backend-paginated slices step forward and back via onAnswerPage.
+  api.showContents({
+    answers: [
+      { answer: "A1", theme: null, written: "A1" },
+      { answer: "A2", theme: null, written: "A2" },
+    ],
+    themes: {},
+    bank_errors: [],
+    offset: 0,
+    total_answers: 5,
+    next_offset: 2,
+    has_more: true,
+  });
+  assert.equal(pager.hidden, false);
+  assert.equal(count.textContent, "Showing 1-2 of 5");
+  mouse(win, next, "click");
+  assert.deepEqual(events.at(-1), ["page", 2]);
+
+  api.showContents({
+    answers: [
+      { answer: "A3", theme: null, written: "A3" },
+      { answer: "A4", theme: null, written: "A4" },
+    ],
+    themes: {},
+    bank_errors: [],
+    offset: 2,
+    total_answers: 5,
+    next_offset: 4,
+    has_more: true,
+  });
+  assert.equal(count.textContent, "Showing 3-4 of 5");
+  assert.equal(prev.disabled, false);
+  mouse(win, prev, "click");
+  assert.deepEqual(events.at(-1), ["page", 0]);
+
+  // Empty slice past offset still renders a sensible count.
+  api.showContents({
+    answers: [],
+    themes: {},
+    bank_errors: [],
+    offset: 5,
+    total_answers: 5,
+    next_offset: 5,
+    has_more: false,
+  });
+  assert.equal(count.textContent, "0 of 5");
+  assert.equal(next.disabled, true);
+});
+
+test("isDirty reports unsaved edits only for the currently open bank", () => {
+  const { win, doc, api } = banksPanel();
+  assert.equal(api.isDirty("local.json"), false);
+  api.openEditor("local.json", '{"a": 1}');
+  assert.equal(api.isDirty("local.json"), false);
+  const text = doc.getElementById("bank-editor-text");
+  text.value = '{"a": 2}';
+  text.dispatchEvent(new win.Event("input", { bubbles: true }));
+  assert.equal(api.isDirty("local.json"), true);
+  assert.equal(api.isDirty("./local.json"), true);
+  assert.equal(api.isDirty("sub/../local.json"), true);
+  assert.equal(api.isDirty("other.json"), false);
+
+  // Symmetric normalization when activePath itself has leading ./ or redundant segments.
+  api.openEditor("./local.json", '{"a": 1}');
+  text.value = '{"a": 3}';
+  text.dispatchEvent(new win.Event("input", { bubbles: true }));
+  assert.equal(api.isDirty("local.json"), true);
+  assert.equal(api.isDirty("./local.json"), true);
+  api.closeEditorIf("local.json");
+  assert.equal(doc.getElementById("bank-editor").hidden, true);
+});
+
+test("pager history updates only on rendered pages (double-click Prev and failed Next)", () => {
+  const { win, doc, api, events } = banksPanel();
+  const prev = doc.getElementById("answer-prev");
+  const next = doc.getElementById("answer-next");
+  const page = (offset, hasMore) => ({
+    answers: [{ answer: `A${offset}`, theme: null, written: `A${offset}` }],
+    themes: {},
+    bank_errors: [],
+    offset,
+    total_answers: 6,
+    next_offset: offset + 2,
+    has_more: hasMore,
+  });
+
+  api.showContents(page(0, true));
+  // Click Next, simulate failure (no showContents), then retry Next.
+  mouse(win, next, "click");
+  mouse(win, next, "click");
+  assert.deepEqual(events.slice(-2), [
+    ["page", 2],
+    ["page", 2],
+  ]);
+
+  // Page 2 renders, then page 4 renders.
+  api.showContents(page(2, true));
+  api.showContents(page(4, false));
+
+  // Double-click Prev before any response arrives: both request offset 2 (not 0/undefined).
+  mouse(win, prev, "click");
+  mouse(win, prev, "click");
+  assert.deepEqual(events.slice(-2), [
+    ["page", 2],
+    ["page", 2],
+  ]);
+
+  // Once page 2 renders, Prev goes back to 0.
+  api.showContents(page(2, true));
+  mouse(win, prev, "click");
+  assert.deepEqual(events.at(-1), ["page", 0]);
+});
+
 test("the banks' editor opens, tracks dirty state, reverts, saves, and closes", () => {
   const { win, doc, api, events } = banksPanel((p) => !p.startsWith("/"));
   api.showBanks(["local.json", "/ext/shared.json"]);
@@ -203,6 +347,13 @@ test("the banks' editor opens, tracks dirty state, reverts, saves, and closes", 
   assert.equal(save.disabled, true);
   assert.equal(revert.disabled, true);
 
+  // closeEditorIf closes only when the named bank is currently open.
+  api.openEditor("local.json", '{"a": 3}');
+  api.closeEditorIf("other.json");
+  assert.equal(editor.hidden, false);
+  api.closeEditorIf("local.json");
+  assert.equal(editor.hidden, true);
+
   // Removing the bank currently open in the editor closes it.
   api.openEditor("local.json", '{"a": 3}');
   api.showBanks(["/ext/shared.json"]);
@@ -223,6 +374,21 @@ test("findAnswer matches the grid form, ignoring case and spacing", () => {
   assert.deepEqual(findAnswer(answers, "rose"), {
     problem: "ROSE is not an answer in the chosen banks.",
   });
+  assert.deepEqual(findAnswer(answers, "rose", true), { answer: "ROSE" });
+});
+
+test("pin choices cap datalist options on huge banks", () => {
+  const { doc, api } = pinsPanel([]);
+  const huge = Array.from({ length: MAX_PIN_CHOICES + 30 }, (_, i) => ({
+    answer: `ANS${i}`,
+    theme: null,
+    written: `ANS${i}`,
+  }));
+  api.setAnswers(huge, true);
+  assert.equal(
+    doc.querySelectorAll("#pin-choices option").length,
+    MAX_PIN_CHOICES,
+  );
 });
 
 test("the answer choices come from the banks", () => {

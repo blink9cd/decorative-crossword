@@ -33,10 +33,20 @@ import cw_search
 #: Detail lines sit one indent under their heading, as in every report block.
 _INDENT = "  "
 
+#: Labels the app's Settings panel displays for each remedy flag, so GUI advice
+#: names controls the operator can click rather than raw CLI flags.
+_GUI_SIZE_LABELS = {
+    "--rows": "Grid height override",
+    "--cols": "Grid width override",
+}
 
-def _size_clause(verb: str, flags: Sequence[str]) -> str:
+
+def _size_clause(verb: str, flags: Sequence[str], *, gui: bool = False) -> str:
     """`, or VERB` and the size `flags`, closing a knob; empty when there are none."""
-    return f", or {verb} {' / '.join(flags)}" if flags else ""
+    if not flags:
+        return ""
+    names = (_GUI_SIZE_LABELS[flag] for flag in flags) if gui else flags
+    return f", or {verb} {' / '.join(names)}"
 
 
 def _sized_by_mask(config: cw_config.FillConfig) -> bool:
@@ -84,7 +94,11 @@ def _growable(config: cw_config.FillConfig) -> tuple[str, ...]:
 
 
 def _grid_knobs(
-    rows: Sequence[str], bank: cw_bank.Bank, config: cw_config.FillConfig
+    rows: Sequence[str],
+    bank: cw_bank.Bank,
+    config: cw_config.FillConfig,
+    *,
+    gui: bool = False,
 ) -> list[str]:
     """The density and theme knobs, each one arithmetic on `rows`.
 
@@ -96,15 +110,15 @@ def _grid_knobs(
     miss = cw_density.window_miss(rows, config)
     share = cw_density.blocked_share(rows, config.masked)
     if miss > 0:
+        lead = "raise Maximum blocked % to " if gui else "loosen --max-blocked to "
         knobs.append(
-            "loosen --max-blocked to "
-            f"{cw_density.ceil_tenth(share):.{cw_density.DECIMALS}f} or higher"
-            + _size_clause("shrink", _shrinkable(config))
+            f"{lead}{cw_density.ceil_tenth(share):.{cw_density.DECIMALS}f} or higher"
+            + _size_clause("shrink", _shrinkable(config), gui=gui)
         )
     elif miss < 0:
+        lead = "lower Minimum blocked % to " if gui else "lower --min-blocked to "
         knobs.append(
-            "lower --min-blocked to "
-            f"{cw_density.floor_tenth(share):.{cw_density.DECIMALS}f} or lower"
+            f"{lead}{cw_density.floor_tenth(share):.{cw_density.DECIMALS}f} or lower"
         )
     # The same verdict the theme block reads, not a third spelling of the
     # comparison, and the count with it, out of one walk. A local
@@ -117,32 +131,49 @@ def _grid_knobs(
     # above exists to prevent, arriving on the theme axis.
     met, floor_met = cw_accept.theme_floor_status(rows, bank, config)
     if not floor_met:
-        knobs.append(
-            f"lower --min-themes to {met}, or lower --min-entries-per-theme, "
-            "or add themed answers to the bank"
-        )
+        if gui:
+            knobs.append(
+                f"lower Minimum themes to {met}, or lower Entries per theme, "
+                "or add themed answers to the bank"
+            )
+        else:
+            knobs.append(
+                f"lower --min-themes to {met}, or lower --min-entries-per-theme, "
+                "or add themed answers to the bank"
+            )
     # The overrun, not a count compared here: the same single comparison the
     # missed list above was built from, for the reason the theme knob gives.
     over = cw_accept.two_letter_overrun(rows, config)
     if over:
-        knobs.append(
-            f"loosen --max-two-letter to {over} or higher, "
-            "or raise --time-budget or --max-steps"
-        )
+        if gui:
+            knobs.append(
+                f"raise Two-letter cap to {over} or higher, "
+                "or raise Time budget or Max steps"
+            )
+        else:
+            knobs.append(
+                f"loosen --max-two-letter to {over} or higher, "
+                "or raise --time-budget or --max-steps"
+            )
     return knobs
 
 
-def _feature_knobs(rows: Sequence[str], config: cw_config.FillConfig) -> list[str]:
+def _feature_knobs(
+    rows: Sequence[str], config: cw_config.FillConfig, *, gui: bool = False
+) -> list[str]:
     """One knob per featured answer `rows` does not hold, in flag order."""
+    budgets = "Time budget or Max steps" if gui else "--time-budget or --max-steps"
     return [
-        f"place {feature.answer} by raising --time-budget or --max-steps"
-        + _size_clause("grow", _growable(config))
+        f"place {feature.answer} by raising {budgets}"
+        + _size_clause("grow", _growable(config), gui=gui)
         for feature in config.features
         if cw_grid.find_answer(rows, feature.answer) is None
     ]
 
 
-def _stray_knobs(rows: Sequence[str], config: cw_config.FillConfig) -> list[str]:
+def _stray_knobs(
+    rows: Sequence[str], config: cw_config.FillConfig, *, gui: bool = False
+) -> list[str]:
     """One knob per stray `rows` still holds, row-major; none without --source.
 
     Read from `rows`, the grid that came back, never from `config.start`: a
@@ -152,9 +183,13 @@ def _stray_knobs(rows: Sequence[str], config: cw_config.FillConfig) -> list[str]
     """
     if not config.start:
         return []
+    tail = (
+        "or remove that letter in Edit source grid"
+        if gui
+        else "or remove that letter from --source"
+    )
     return [
-        f"add a bank answer that crosses ({row}, {col}), "
-        "or remove that letter from --source"
+        f"add a bank answer that crosses ({row}, {col}), {tail}"
         for row, col, _, _ in cw_island.stray_letters(rows)
     ]
 
@@ -163,6 +198,8 @@ def _knob_lines(
     outcome: cw_search.SearchOutcome,
     bank: cw_bank.Bank,
     config: cw_config.FillConfig,
+    *,
+    gui: bool = False,
 ) -> list[str]:
     """The concrete option to change for each constraint this grid misses.
 
@@ -192,10 +229,21 @@ def _knob_lines(
     if outcome.steps == 0:
         return []
     rows = outcome.rows
-    named = _feature_knobs(rows, config) + _stray_knobs(rows, config)
+    named = _feature_knobs(rows, config, gui=gui) + _stray_knobs(rows, config, gui=gui)
     if cw_grid.runs_from_rows(rows):
-        return _grid_knobs(rows, bank, config) + named
+        return _grid_knobs(rows, bank, config, gui=gui) + named
     return named
+
+
+def gui_remedy_lines(
+    outcome: cw_search.SearchOutcome,
+    bank: cw_bank.Bank,
+    config: cw_config.FillConfig,
+) -> list[str]:
+    """Remedy lines worded for the app's controls, with no raw CLI flags."""
+    if outcome.conforming:
+        return []
+    return _knob_lines(outcome, bank, config, gui=True)
 
 
 def remedy_lines(

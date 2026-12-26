@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { deferred, settle } from "./dom_helpers.mjs";
+import { deferred, mouse, settle } from "./dom_helpers.mjs";
 import {
   FOLDER,
   SAMPLE,
@@ -74,6 +74,7 @@ test("Copy command copies command-line's text", async () => {
   assert.deepEqual(last(page, "command-line").request, {
     folder: FOLDER,
     session: SAMPLE,
+    mode: "fill",
   });
   assert.deepEqual(written, ["python3 decorative_crossword.py fill --seed 1"]);
   assert.equal(status(page), "Copied the command line.");
@@ -101,7 +102,7 @@ test("a setting's file chooser stores the file relative to the project", async (
   const page = await opened();
   await click(page, "setting-fill-excluded_terms-choose");
   assert.deepEqual(last(page, "choose-file").request, {
-    extensions: ["json", "txt"],
+    extensions: ["json", "txt", "lst", "dict", "words", "csv"],
   });
   assert.equal(page.app.state.session.fill.excluded_terms, "lists/words.txt");
 
@@ -210,4 +211,121 @@ test("canceling the folder chooser leaves the run going", async () => {
   assert.equal(cancels(page), 0);
   held.resolve(filled(3));
   await settle();
+});
+
+/** Open a project with a local editable bank, dirty it, and trigger the confirm dialog. */
+async function withConfirmOpen() {
+  const localSession = { ...SAMPLE, banks: ["banks/local.txt"] };
+  const page = await opened({
+    "open-project": () =>
+      envelope("open-project", {
+        session: localSession,
+        rounds: [1, 2],
+        adopted: false,
+      }),
+    "read-bank": () =>
+      envelope("read-bank", {
+        bank: "banks/local.txt",
+        text: "HEART\n",
+        offset: 0,
+        total_lines: 1,
+        has_more: false,
+      }),
+  });
+  await click(page, "round-back");
+  // Toggle cell (0, 0) on the mask so the undo stack is non-empty.
+  const cell = page.doc.querySelector(
+    '#mask-grid .cell[data-row="0"][data-col="0"]',
+  );
+  mouse(page.win, cell, "pointerdown");
+  mouse(page.win, page.win, "pointerup");
+  await settle();
+  const editedMask = [...page.app.state.session.mask];
+  assert.notDeepEqual(editedMask, SAMPLE.mask);
+
+  // Open the local bank editor and dirty it, then request Close to open #confirm-dialog.
+  mouse(
+    page.win,
+    page.doc.querySelector('[aria-label="Edit banks/local.txt"]'),
+    "click",
+  );
+  await settle();
+  const editorText = byId(page, "bank-editor-text");
+  editorText.value = "HEART\nPROMISE\n";
+  editorText.dispatchEvent(new page.win.Event("input", { bubbles: true }));
+  page.win.pageApp.receive({ event: "menu", item: "close" });
+  await settle();
+  assert.equal(byId(page, "confirm-dialog").hidden, false);
+  return { page, editedMask };
+}
+
+test("Cmd+Z and Ctrl+Z do not undo the mask while #confirm-dialog is open", async () => {
+  const { page, editedMask } = await withConfirmOpen();
+  page.doc.dispatchEvent(
+    new page.win.KeyboardEvent("keydown", {
+      key: "z",
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  page.doc.dispatchEvent(
+    new page.win.KeyboardEvent("keydown", {
+      key: "z",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await settle();
+  assert.deepEqual(page.app.state.session.mask, editedMask);
+
+  // After canceling the confirm dialog, Ctrl+Z undoes the mask edit again.
+  await click(page, "confirm-cancel");
+  assert.equal(byId(page, "confirm-dialog").hidden, true);
+  page.doc.dispatchEvent(
+    new page.win.KeyboardEvent("keydown", {
+      key: "z",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await settle();
+  assert.deepEqual(page.app.state.session.mask, SAMPLE.mask);
+});
+
+test("the export-svg menu item is ignored while #confirm-dialog is open", async () => {
+  const { page } = await withConfirmOpen();
+  const before = page.posted.filter((m) => m.action === "save-file").length;
+  page.win.pageApp.receive({ event: "menu", item: "export-svg" });
+  await settle();
+  assert.equal(
+    page.posted.filter((m) => m.action === "save-file").length,
+    before,
+  );
+  await click(page, "confirm-cancel");
+});
+
+test("close and open-recent menu items are ignored while #confirm-dialog is open", async () => {
+  const page = await opened();
+  await click(page, "round-back");
+  await click(page, "round-delete");
+  assert.equal(byId(page, "confirm-dialog").hidden, false);
+  const beforeOpens = page.posted.filter(
+    (m) => m.action === "open-project",
+  ).length;
+  page.win.pageApp.receive({ event: "menu", item: "close" });
+  page.win.pageApp.receive({
+    event: "menu",
+    item: "open-recent",
+    path: "/work/Other",
+  });
+  await settle();
+  assert.equal(page.app.state.folder, FOLDER);
+  assert.equal(
+    page.posted.filter((m) => m.action === "open-project").length,
+    beforeOpens,
+  );
+  await click(page, "confirm-cancel");
 });

@@ -204,6 +204,75 @@ class TestHoldersByFragment(unittest.TestCase):
         index = cw_reach.holders_by_fragment(("CATS",), longest=4)
         self.assertEqual(index["CAT"], ("CATS",))
 
+    def test_caps_materialization_and_preserves_mapping_verdicts(self) -> None:
+        # Exceeding max_postings stops eager materialization and returns a lazy
+        # Mapping that answers the exact same holders without building the table.
+        self.assertGreater(cw_reach.MAX_FRAGMENT_POSTINGS, 0)
+        answers = ("WILTS", "SALT", "CATS", "ABAB")
+        eager = cw_reach.holders_by_fragment(answers, longest=5)
+        capped = cw_reach.holders_by_fragment(answers, longest=5, max_postings=2)
+        self.assertIsNot(type(capped), type(eager))
+        self.assertEqual(capped["LT"], ("WILTS", "SALT"))
+        # Cache hit path and missing-key / short-fragment paths.
+        self.assertEqual(capped["LT"], ("WILTS", "SALT"))
+        self.assertEqual(capped.get("ZZ", ()), ())
+        self.assertEqual(capped.get("L", ()), ())
+        with self.assertRaises(KeyError):
+            _ = capped["ZZ"]
+        self.assertEqual(len(capped), len(eager))
+        self.assertEqual(dict(capped), dict(eager))
+        self.assertTrue(
+            cw_reach.step_allowed(("W.LTS",), frozenset(answers), (), capped)
+        )
+        self.assertFalse(
+            cw_reach.step_allowed(("X.LTS",), frozenset(answers), (), capped)
+        )
+
+    def test_lazy_holders_bounds_cached_postings_and_skips_oversized_tuples(
+        self,
+    ) -> None:
+        # 5 answers holding "AA" (weight 5 > 12 // 4 = 3), plus pairs for BB/CC/DD/EE.
+        answers = (
+            "AAX",
+            "AAY",
+            "AAZ",
+            "AAW",
+            "AAV",
+            "BBX",
+            "BBY",
+            "CCX",
+            "CCY",
+            "DDX",
+            "DDY",
+            "EEX",
+            "EEY",
+            "FFX",
+            "FFY",
+            "GGX",
+            "GGY",
+            "HHX",
+            "HHY",
+        )
+        capped = cw_reach.holders_by_fragment(answers, longest=3, max_postings=12)
+        self.assertIsInstance(capped, cw_reach._LazyHolders)
+        assert isinstance(capped, cw_reach._LazyHolders)
+
+        # Single tuple of length 5 exceeds 12 // 4 == 3: answered accurately, not cached.
+        self.assertEqual(capped["AA"], ("AAX", "AAY", "AAZ", "AAW", "AAV"))
+        self.assertNotIn("AA", capped._cache)
+
+        # Smaller tuples fit within the single-entry cap and evict LRU when total > 12.
+        for frag in ("BB", "CC", "DD", "EE", "FF", "GG"):
+            _ = capped[frag]
+        # Promote "BB" to MRU, then insert "HH" so "CC" (now LRU) is evicted.
+        _ = capped["BB"]
+        _ = capped["HH"]
+        total_weight = sum(max(1, len(v)) for v in capped._cache.values())
+        self.assertLessEqual(total_weight, 12)
+        self.assertIn("BB", capped._cache)
+        self.assertIn("HH", capped._cache)
+        self.assertNotIn("CC", capped._cache)
+
 
 class TestWalkBreaks(unittest.TestCase):
     """The breaks the walk made itself: every break but one along a `--source` partial run.

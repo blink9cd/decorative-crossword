@@ -31,7 +31,10 @@
             ]
           ]
         }
-      ]
+      ],
+      "svg_path": ".reports/last-shade.svg",
+      "report_path": ".reports/last-shade.txt",
+      "report_truncated": false
     }
   }
 }

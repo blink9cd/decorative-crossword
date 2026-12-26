@@ -30,6 +30,7 @@ with a defined one.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
@@ -58,6 +59,17 @@ _WRITTEN_HEADING = (
     "Written forms, as the bank spells them "
     "(the enumeration ends a clued answer's clue):"
 )
+
+#: Maximum unplaced answers listed before summarizing the remainder, keeping
+#: reports bounded on dictionary-sized banks while showing every answer for
+#: curated banks.
+MAX_UNPLACED_SHOWN = 200
+
+#: Maximum dropped entries listed under `--excluded-terms` before summarizing.
+MAX_DROPPED_SHOWN = 200
+
+#: Maximum declared themes listed before summarizing the remainder.
+MAX_THEMES_SHOWN = 200
 
 
 def _cell_counts(
@@ -212,31 +224,30 @@ def _theme_lines(
 ) -> list[str]:
     """Per-theme placed counts against the floor, then the floor's verdict.
 
-    Each label is shown through `cw_text.visible`, which escapes the refusal
-    set plus the bidi controls. The bank has already refused the first in a
-    label, but a bidi control is legal there, and printed raw it would reorder
-    the rest of its line.
+    Labels pass through `cw_text.visible` because bidi controls are legal in a
+    bank label yet reorder a printed line if emitted raw.
     """
     if not bank.themes:
         return ["Themes: none declared in the bank."]
     counts = cw_accept.theme_counts(rows, bank)
     floor = config.min_entries_per_theme
-    lines = [f"Themes (floor {floor} per theme):"]
-    for key, info in bank.themes.items():
+    total = len(bank.themes)
+    shown_count = min(total, MAX_THEMES_SHOWN)
+    omitted = total - shown_count
+    suffix = f", showing {shown_count} of {total}" if omitted else ""
+    lines = [f"Themes (floor {floor} per theme{suffix}):"]
+    for key, info in itertools.islice(bank.themes.items(), MAX_THEMES_SHOWN):
         count = counts.get(key, 0)
         verdict = "met" if count >= floor else "short"
         label = cw_text.visible(info.label)
         lines.append(f"{_INDENT}{label}: {count} placed, floor {floor} - {verdict}")
-    # The overall verdict comes from cw_accept, not from a second
-    # `met >= min_themes` here: this line prints directly above the echoed
-    # missed-constraint list, so two copies of the comparison could contradict
-    # each other inside one report. Named `floor_met` rather than reusing
-    # `verdict` above, which is the per-theme string.
+    if omitted:
+        lines.append(f"{_INDENT}... and {omitted} more themes not shown")
+    # Overall verdict comes from cw_accept so this line cannot contradict the
+    # echoed missed-constraint list below; `floor_met` avoids shadowing `verdict`.
     met, floor_met = cw_accept.theme_floor_status(rows, bank, config)
     overall = "floor met" if floor_met else "floor NOT met"
-    lines.append(
-        f"{met} of {len(bank.themes)} declared themes reach the floor - {overall}."
-    )
+    lines.append(f"{met} of {total} declared themes reach the floor - {overall}.")
     return lines
 
 
@@ -266,10 +277,20 @@ def _unplaced_lines(
     missing = [entry.answer for entry in bank.entries if entry.answer not in placed]
     if not missing:
         return ["Unplaced answers: none - every bank entry is in the grid."]
-    return [f"Unplaced answers ({len(missing)}):"] + [
+    shown = missing[:MAX_UNPLACED_SHOWN]
+    omitted = len(missing) - len(shown)
+    heading = (
+        f"Unplaced answers ({len(missing)}):"
+        if omitted == 0
+        else f"Unplaced answers ({len(missing)}, showing {len(shown)} of {len(missing)}):"
+    )
+    lines = [heading] + [
         f"{_INDENT}{answer} - {_unplaced_annotation(answer, config)}"
-        for answer in missing
+        for answer in shown
     ]
+    if omitted:
+        lines.append(f"{_INDENT}... and {omitted} more unplaced answers not shown")
+    return lines
 
 
 def _dropped_lines(dropped: Sequence[tuple[str, str]]) -> list[str]:
@@ -282,9 +303,20 @@ def _dropped_lines(dropped: Sequence[tuple[str, str]]) -> list[str]:
     """
     if not dropped:
         return []
-    return [f"Dropped by --excluded-terms ({len(dropped)}):"] + [
-        f"{_INDENT}{answer} - {reason}" for answer, reason in dropped
-    ]
+    shown = dropped[:MAX_DROPPED_SHOWN]
+    omitted = len(dropped) - len(shown)
+    heading = (
+        f"Dropped by --excluded-terms ({len(dropped)}):"
+        if omitted == 0
+        else (
+            f"Dropped by --excluded-terms ({len(dropped)}, "
+            f"showing {len(shown)} of {len(dropped)}):"
+        )
+    )
+    lines = [heading] + [f"{_INDENT}{answer} - {reason}" for answer, reason in shown]
+    if omitted:
+        lines.append(f"{_INDENT}... and {omitted} more dropped entries not shown")
+    return lines
 
 
 def _length_lines(rows: Sequence[str], bank: cw_bank.Bank) -> list[str]:

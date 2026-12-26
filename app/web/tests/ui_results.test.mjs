@@ -167,6 +167,54 @@ test("a word-list shade shows its report with no picture", () => {
   assert.match(page.els.report.textContent, /Hidden word ROSE/);
 });
 
+test("a word-list shade with unrelated warnings still reports that a word list draws no picture", () => {
+  const page = panel();
+  const listed = fixture("shade-word.json");
+  page.api.showReply(
+    {
+      ...listed,
+      result: { ...listed.result, svg: null },
+      warnings: ["cell 3,9 (Q) belongs to no entry"],
+    },
+    CONTEXT,
+  );
+  assert.equal(page.els.picture.querySelector("img").hidden, true);
+  assert.match(page.els.note.textContent, /word list/);
+  assert.doesNotMatch(page.els.note.textContent, /warnings/i);
+});
+
+test("a non-shade reply with omitted SVG shows an omission note rather than the word-list shade note", () => {
+  const page = panel();
+  const fill = fixture("fill-exit0.json");
+  page.api.showReply(
+    {
+      ...fill,
+      result: { ...fill.result, svg: null, svg_omitted: true },
+      warnings: ["SVG omitted"],
+    },
+    CONTEXT,
+  );
+  assert.equal(page.els.picture.querySelector("img").hidden, true);
+  assert.doesNotMatch(page.els.note.textContent, /word list/);
+  assert.match(page.els.note.textContent, /omitted|warnings/i);
+});
+
+test("a grid-shade reply with omitted SVG and warnings shows the omission note rather than the word-list note", () => {
+  const page = panel();
+  const shaded = fixture("shade-word.json");
+  page.api.showReply(
+    {
+      ...shaded,
+      result: { ...shaded.result, svg: null, svg_omitted: true },
+      warnings: ["SVG omitted: reply size limit"],
+    },
+    CONTEXT,
+  );
+  assert.equal(page.els.picture.querySelector("img").hidden, true);
+  assert.doesNotMatch(page.els.note.textContent, /word list/);
+  assert.match(page.els.note.textContent, /warnings/i);
+});
+
 test("a refusal keeps the picture and shows its report", () => {
   const page = panel();
   page.api.showReply(fixture("fill-exit0.json"), CONTEXT);

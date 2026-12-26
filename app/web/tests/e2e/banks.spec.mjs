@@ -118,3 +118,18 @@ test("a project-local bank can be edited and saved; external banks stay disabled
   await page.getByText("Answers and themes").click();
   await expect(page.locator(".bank-contents")).toContainText("RIGEL");
 });
+
+test("pasted words can be imported into a new bank with summary feedback", async ({
+  page,
+}) => {
+  await openSample(page);
+  await page.getByRole("button", { name: "Import words" }).click();
+  await page.locator("#import-filename").fill("pasted.json");
+  await page.locator("#import-text").fill("alpha\nbeta\nalpha\n123\n");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.locator("#import-summary")).toContainText(
+    "Imported 2 words into pasted.json (1 duplicate, 1 invalid; 2 total).",
+  );
+  await expect(page.locator("#import-invalid-list li")).toHaveCount(1);
+  await expect(page.locator("#bank-list")).toContainText("pasted.json");
+});

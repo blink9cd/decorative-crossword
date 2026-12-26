@@ -137,5 +137,20 @@ class TestShownPath(fx.FolderCase):
         self.assertEqual(cwa_paths.shown_path(folder, elsewhere), str(elsewhere))
 
 
+class TestIsLink(fx.FolderCase):
+    """`is_link` detects symlinks/reparse points and returns False when absent."""
+
+    def test_absent_regular_link_and_non_directory_parent(self) -> None:
+        folder = self.project()
+        self.assertFalse(cwa_paths.is_link(folder / "missing"))
+        regular = folder / "regular.txt"
+        regular.write_text("hi", encoding="utf-8", newline="\n")
+        self.assertFalse(cwa_paths.is_link(regular))
+        self.assertFalse(cwa_paths.is_link(regular / "child"))
+        link = folder / "sym.txt"
+        link.symlink_to(folder / "absent_target.txt")
+        self.assertTrue(cwa_paths.is_link(link))
+
+
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point
     unittest.main()

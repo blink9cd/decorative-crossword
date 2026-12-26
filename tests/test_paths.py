@@ -239,15 +239,22 @@ class TestPathEdgeCases(unittest.TestCase):
 
     def test_case_folds_returns_false_at_filesystem_root(self) -> None:
         root = Path(os.path.abspath(os.sep))
-        if os.path.normcase("A") != os.path.normcase("a"):  # pragma: only-on posix
-            self.assertFalse(cw_paths._case_folds(root))
+        self.assertFalse(cw_paths._disk_folds_case(root))
+
+    def test_case_folds_asks_about_the_first_folder_with_a_letter(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            numeric = Path(folder) / "sub" / "123"
+            numeric.mkdir(parents=True)
+            with mock.patch("os.path.samefile", return_value=True) as asked:
+                self.assertTrue(cw_paths._disk_folds_case(numeric))
+            asked.assert_called_once_with(numeric.parent, Path(folder) / "SUB")
 
     def test_case_folds_returns_false_when_swapped_name_is_absent(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "sub"
             target.mkdir()
             with mock.patch("os.path.samefile", side_effect=FileNotFoundError):
-                self.assertFalse(cw_paths._case_folds(target))
+                self.assertFalse(cw_paths._disk_folds_case(target))
 
     def test_symlink_loop_is_refused_as_config_error(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

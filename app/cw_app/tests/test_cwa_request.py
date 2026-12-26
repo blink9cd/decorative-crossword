@@ -35,6 +35,11 @@ settings.load_profile("cw_app_request_properties")
 _FOLDER = str(Path(fx.TOOL.anchor) / "projects" / "example")
 
 
+def _body(text: bytes) -> bytes:
+    """`text` naming :data:`_FOLDER` where it says `/a`, which only POSIX calls absolute."""
+    return text.replace(b'"/a"', json.dumps(_FOLDER).encode())
+
+
 def _parse(action: str, payload: object) -> cwa_request.Request:
     """`payload` encoded as JSON and parsed as a request for `action`."""
     return cwa_request.parse_request(action, json.dumps(payload).encode("utf-8"))
@@ -63,6 +68,11 @@ class TestEachAction(unittest.TestCase):
     def test_bank_answers_reads_folder_and_banks(self) -> None:
         request = _parse("bank-answers", {"folder": _FOLDER, "banks": ["b.json"]})
         self.assertEqual(request.banks, ("b.json",))
+        paged = _parse(
+            "bank-answers",
+            {"folder": _FOLDER, "banks": ["b.json"], "offset": 20, "limit": 50},
+        )
+        self.assertEqual((paged.offset, paged.limit), (20, 50))
 
     def test_read_bank_reads_folder_and_bank(self) -> None:
         request = _parse("read-bank", {"folder": _FOLDER, "bank": "bank.json"})
@@ -76,6 +86,54 @@ class TestEachAction(unittest.TestCase):
             (request.folder, request.bank, request.text),
             (Path(_FOLDER), "bank.json", "{}"),
         )
+
+    def test_read_and_save_bank_read_optional_chunk_fields(self) -> None:
+        digest = "a" * 64
+        read_req = _parse(
+            "read-bank",
+            {
+                "folder": _FOLDER,
+                "bank": "bank.json",
+                "offset": 128,
+                "expected_sha256": digest,
+            },
+        )
+        self.assertEqual((read_req.offset, read_req.expected_sha256), (128, digest))
+        save_req = _parse(
+            "save-bank",
+            {
+                "folder": _FOLDER,
+                "bank": "bank.json",
+                "text": "{}",
+                "chunk_id": "up_1-a",
+                "chunk_index": 0,
+                "done": False,
+            },
+        )
+        self.assertEqual(
+            (save_req.chunk_id, save_req.chunk_index, save_req.done),
+            ("up_1-a", 0, False),
+        )
+
+    def test_import_words_reads_source_and_create_fields(self) -> None:
+        by_file = _parse(
+            "import-words",
+            {
+                "folder": _FOLDER,
+                "bank": "imported.json",
+                "source_path": "/tmp/words.txt",
+                "create": True,
+            },
+        )
+        self.assertEqual(
+            (by_file.bank, by_file.source_path, by_file.create),
+            ("imported.json", "/tmp/words.txt", True),
+        )
+        by_text = _parse(
+            "import-words",
+            {"folder": _FOLDER, "bank": "imported.json", "words_text": "ALPHA\n"},
+        )
+        self.assertEqual(by_text.words_text, "ALPHA\n")
 
     def test_command_line_reads_an_optional_source_round(self) -> None:
         payload = fx.sample_session_payload()
@@ -111,7 +169,7 @@ class TestRefusals(unittest.TestCase):
         self._refused("check-mask", b" " * (cwa_request.MAX_REQUEST_BYTES + 1), "bytes")
 
     def test_an_unknown_field(self) -> None:
-        self._refused("open-project", b'{"folder": "/a", "extra": 1}', "extra")
+        self._refused("open-project", _body(b'{"folder": "/a", "extra": 1}'), "extra")
 
     def test_a_missing_field(self) -> None:
         self._refused("open-project", b"{}", "folder")
@@ -129,24 +187,93 @@ class TestRefusals(unittest.TestCase):
         self._refused("check-mask", b'{"mask": "X."}', "mask")
 
     def test_an_empty_bank_path(self) -> None:
-        self._refused("bank-answers", b'{"folder": "/a", "banks": [""]}', "banks")
+        self._refused(
+            "bank-answers", _body(b'{"folder": "/a", "banks": [""]}'), "banks"
+        )
 
     def test_a_bad_single_bank_path(self) -> None:
         for value in ("", 3):
             with self.subTest(value=value):
-                body = json.dumps({"folder": "/a", "bank": value}).encode()
+                body = json.dumps({"folder": _FOLDER, "bank": value}).encode()
                 self._refused("read-bank", body, "bank")
 
     def test_save_bank_text_must_be_a_string(self) -> None:
-        body = json.dumps({"folder": "/a", "bank": "b.json", "text": {}}).encode()
+        body = json.dumps({"folder": _FOLDER, "bank": "b.json", "text": {}}).encode()
         self._refused("save-bank", body, "text")
 
+    def test_chunk_and_import_field_refusals(self) -> None:
+        cases = [
+            (
+                "read-bank",
+                {"folder": _FOLDER, "bank": "b.json", "offset": -1},
+                "offset",
+            ),
+            (
+                "read-bank",
+                {"folder": _FOLDER, "bank": "b.json", "offset": True},
+                "offset",
+            ),
+            (
+                "read-bank",
+                {"folder": _FOLDER, "bank": "b.json", "expected_sha256": "XYZ"},
+                "expected_sha256",
+            ),
+            (
+                "save-bank",
+                {"folder": _FOLDER, "bank": "b.json", "text": "", "chunk_id": "../bad"},
+                "chunk_id",
+            ),
+            (
+                "save-bank",
+                {"folder": _FOLDER, "bank": "b.json", "text": "", "chunk_index": "0"},
+                "chunk_index",
+            ),
+            (
+                "save-bank",
+                {"folder": _FOLDER, "bank": "b.json", "text": "", "done": 1},
+                "done",
+            ),
+            (
+                "import-words",
+                {"folder": _FOLDER, "bank": "b.json", "source_path": ""},
+                "source_path",
+            ),
+            (
+                "import-words",
+                {"folder": _FOLDER, "bank": "b.json", "words_text": 123},
+                "words_text",
+            ),
+            (
+                "import-words",
+                {"folder": _FOLDER, "bank": "b.json", "create": "yes"},
+                "create",
+            ),
+            (
+                "bank-answers",
+                {"folder": _FOLDER, "banks": ["b.json"], "limit": 0},
+                "limit",
+            ),
+            (
+                "bank-answers",
+                {"folder": _FOLDER, "banks": ["b.json"], "limit": True},
+                "limit",
+            ),
+            (
+                "bank-answers",
+                {"folder": _FOLDER, "banks": ["b.json"], "offset": -1},
+                "offset",
+            ),
+        ]
+        for action, body, words in cases:
+            with self.subTest(action=action, words=words):
+                self._refused(action, json.dumps(body).encode(), words)
+
     def test_a_source_round_below_one(self) -> None:
-        body = {"folder": "/a", "session": {"schema": 1}, "source_round": 0}
+        body = {"folder": _FOLDER, "session": {"schema": 1}, "source_round": 0}
         self._refused("command-line", json.dumps(body).encode(), "source_round")
 
     def test_a_source_round_that_is_a_bool(self) -> None:
-        body = {"folder": "/a", "session": {"schema": 1}, "source_round": True}
+        body = {"folder": _FOLDER, "session": {"schema": 1}, "source_round": True}
         self._refused("command-line", json.dumps(body).encode(), "source_round")
 
     def test_a_symmetry_given_as_a_list_or_an_object(self) -> None:
@@ -154,7 +281,7 @@ class TestRefusals(unittest.TestCase):
         for value in values:
             with self.subTest(value=value):
                 body = {
-                    "folder": "/a",
+                    "folder": _FOLDER,
                     "session": {"schema": 1, "fill": {"prefer_symmetry": value}},
                 }
                 self._refused(
@@ -163,12 +290,16 @@ class TestRefusals(unittest.TestCase):
 
     def test_an_unknown_field_with_a_newline_is_quoted_on_one_line(self) -> None:
         with self.assertRaises(cwa_request.RequestError) as caught:
-            cwa_request.parse_request("open-project", b'{"folder": "/a", "x\\ny": 1}')
+            cwa_request.parse_request(
+                "open-project", _body(b'{"folder": "/a", "x\\ny": 1}')
+            )
         self.assertNotIn("\n", str(caught.exception))
         self.assertIn("x\\ny", str(caught.exception))
 
     def test_a_bad_session(self) -> None:
-        self._refused("save-session", b'{"folder": "/a", "session": {}}', "schema")
+        self._refused(
+            "save-session", _body(b'{"folder": "/a", "session": {}}'), "schema"
+        )
 
 
 #: JSON values of any shape, small enough to keep each example cheap.
@@ -195,6 +326,15 @@ _KEYS = st.sampled_from(
         "banks",
         "bank",
         "text",
+        "offset",
+        "limit",
+        "expected_sha256",
+        "chunk_id",
+        "chunk_index",
+        "done",
+        "source_path",
+        "words_text",
+        "create",
         "source_round",
         "round",
         "schema",
@@ -240,7 +380,7 @@ _CASES = st.one_of(
     st.tuples(
         st.sampled_from(["save-session", "command-line"]),
         _NEAR_SESSION.map(
-            lambda session: json.dumps({"folder": "/a", "session": session}).encode(
+            lambda session: json.dumps({"folder": _FOLDER, "session": session}).encode(
                 "utf-8"
             )
         ),
@@ -249,7 +389,7 @@ _CASES = st.one_of(
 
 #: A symmetry given as a list once raised TypeError from a mapping membership test.
 _LIST_SYMMETRY = json.dumps(
-    {"folder": "/a", "session": {"schema": 1, "fill": {"prefer_symmetry": []}}}
+    {"folder": _FOLDER, "session": {"schema": 1, "fill": {"prefer_symmetry": []}}}
 ).encode("utf-8")
 
 

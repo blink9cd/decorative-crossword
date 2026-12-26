@@ -20,6 +20,16 @@
 // page finds the field to mark beside it (`fieldForOption`).
 
 import { MAX_SIDE } from "./mask.js";
+import { gridForm } from "./pins.js";
+
+/** The smallest drawn cell edge a run may ask for. */
+const MIN_CELL = 1;
+
+/** The largest drawn cell edge a run may ask for (cw_config.MAX_CELL). */
+export const MAX_CELL = 1000;
+
+/** The shortest answer or hidden word the grid permits (cw_grid.MIN_RUN). */
+export const MIN_RUN = 2;
 
 /** The kinds `--prefer-symmetry` accepts (cw_symmetry.KINDS). */
 export const SYMMETRY_KINDS = ["rotational", "left-right", "top-bottom"];
@@ -52,9 +62,6 @@ const MAX_TIME_BUDGET = FILL_TIMEOUT - TIME_BUDGET_MARGIN;
  *   option: string, nullable: boolean, min?: number, max?: number,
  *   choices?: readonly string[]}} FillField
  */
-
-/** The smallest drawn cell edge a run may ask for. */
-const MIN_CELL = 1;
 
 /**
  * One frozen table entry.
@@ -153,7 +160,7 @@ export const GAPS_FIELDS = Object.freeze([
   gapsField("phrases", "Phrase lists", "paths"),
   gapsField("include_absorbing", "Include absorbing gaps", "boolean"),
   gapsField("top", "Gaps listed (0 for all)", "integer", { min: 0 }),
-  gapsField("cell", "Cell size", "integer", { min: MIN_CELL }),
+  gapsField("cell", "Cell size", "integer", { min: MIN_CELL, max: MAX_CELL }),
   gapsField("empty_blocks", "Empty blocks", "boolean"),
 ]);
 
@@ -164,9 +171,9 @@ export const SHADE_FIELDS = Object.freeze([
   shadeField("words", "Word list", "path", { nullable: true }),
   shadeField("word", "Word", "text", { nullable: true }),
   shadeField("exclude_grid_answers", "Exclude grid answers", "boolean"),
-  shadeField("min_length", "Minimum length", "integer", { min: 1 }),
+  shadeField("min_length", "Minimum length", "integer", { min: MIN_RUN }),
   shadeField("top", "Words listed (0 for all)", "integer", { min: 0 }),
-  shadeField("cell", "Cell size", "integer", { min: MIN_CELL }),
+  shadeField("cell", "Cell size", "integer", { min: MIN_CELL, max: MAX_CELL }),
   shadeField("empty_blocks", "Empty blocks", "boolean"),
 ]);
 
@@ -174,7 +181,10 @@ const previewField = sectionField("preview");
 
 /** Every `preview` setting, in panel order. */
 export const PREVIEW_FIELDS = Object.freeze([
-  previewField("cell", "Cell size", "integer", { min: MIN_CELL }),
+  previewField("cell", "Cell size", "integer", {
+    min: MIN_CELL,
+    max: MAX_CELL,
+  }),
   previewField("empty_blocks", "Empty blocks", "boolean"),
   previewField("features", "Featured answers", "texts", {
     option: "--feature",
@@ -229,8 +239,15 @@ function answersProblem(value) {
     return problem;
   }
   const answers = /** @type {string[]} */ (value);
-  const repeat = answers.find((answer, i) => answers.indexOf(answer) !== i);
-  return repeat === undefined ? null : `names ${repeat} twice`;
+  const seen = new Set();
+  for (const answer of answers) {
+    const key = gridForm(answer).toUpperCase();
+    if (seen.has(key)) {
+      return `names ${answer} twice`;
+    }
+    seen.add(key);
+  }
+  return null;
 }
 
 /**

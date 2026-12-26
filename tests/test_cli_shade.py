@@ -22,6 +22,8 @@ import unittest
 from pathlib import Path
 
 import decorative_crossword
+import cw_read_commands
+import cw_shade
 import cw_svg
 from tests import cli_fixtures, svg_fixtures
 
@@ -356,6 +358,48 @@ class TestShadeRefusals(cli_fixtures.QuietCase):
                 json.dumps({"rows": ["AB", "C"]}), encoding="utf-8", newline="\n"
             )
             self.assertEqual(decorative_crossword.main(space.argv("--word", "AB")), 2)
+
+
+class TestShadeObserver(cli_fixtures.QuietCase):
+    """`run_shade(..., observe=...)` delivers the reported placements in one pass."""
+
+    def _run(self, argv: list[str]) -> tuple[int, list[tuple[cw_shade.Placement, ...]]]:
+        parser = decorative_crossword.build_parser()
+        args = parser.parse_args(argv)
+        args.tool = "decorative_crossword"
+        seen: list[tuple[cw_shade.Placement, ...]] = []
+        code = cw_read_commands.run_shade(args, observe=seen.append)
+        return code, seen
+
+    def test_observes_single_word_placement(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            space = ShadeSpace(folder)
+            code, seen = self._run(space.argv("--word", "cat"))
+            self.assertEqual(code, 0)
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(len(seen[0]), 1)
+            self.assertEqual(seen[0][0].word, "CAT")
+            self.assertEqual([list(c) for c in seen[0][0].cells], CAT_CELLS)
+
+    def test_observes_ranked_candidates_capped_by_top(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            space = ShadeSpace(folder)
+            words = space.words("CAT", "DOG")
+            code, seen = self._run(
+                space.argv("--words", str(words), "--min-length", "2", "--top", "1")
+            )
+            self.assertEqual(code, 0)
+            self.assertEqual([[p.word for p in batch] for batch in seen], [["CAT"]])
+
+    def test_observes_empty_tuple_on_exit_one_and_nothing_on_refusal(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            space = ShadeSpace(folder)
+            words = space.words("ZEBRA")
+            code, seen = self._run(space.argv("--words", str(words)))
+            self.assertEqual((code, seen), (1, [()]))
+
+            refused_code, refused_seen = self._run(space.argv("--word", "ZEBRA"))
+            self.assertEqual((refused_code, refused_seen), (2, []))
 
 
 if __name__ == "__main__":

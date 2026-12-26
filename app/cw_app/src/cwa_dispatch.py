@@ -29,6 +29,17 @@ ACTION_NAMES: tuple[str, ...] = (
     "bank-answers",
     "read-bank",
     "save-bank",
+    "copy-bank",
+    "repair-bank",
+    "import-words",
+    "read-report",
+    "read-list",
+    "save-list",
+    "read-mask",
+    "read-grid",
+    "save-grid",
+    "delete-round",
+    "reset-session",
     "command-line",
     "fill",
     "gaps",
@@ -46,6 +57,17 @@ HANDLERS: Mapping[str, Handler] = MappingProxyType(
         "bank-answers": project.bank_answers,
         "read-bank": project.read_bank,
         "save-bank": project.save_bank,
+        "copy-bank": project.copy_bank,
+        "repair-bank": project.repair_bank,
+        "import-words": project.import_words,
+        "read-report": project.read_report,
+        "read-list": project.read_list,
+        "save-list": project.save_list,
+        "read-mask": project.read_mask,
+        "read-grid": project.read_grid,
+        "save-grid": project.save_grid,
+        "delete-round": project.delete_round,
+        "reset-session": project.reset_session,
         "command-line": project.command_line,
         "fill": run.fill,
         "gaps": run.gaps,
@@ -66,11 +88,20 @@ def handler_for(action: str) -> Handler:
 
 
 def answer(request: cwa_request.Request) -> str:
-    """The envelope answering `request`; a refusal while handling it is answered exit 2."""
+    """The envelope answering `request`; a refusal or oversize reply is exit 2."""
     try:
         reply = handler_for(request.action)(request)
     except cwa_errors.RequestError as exc:
         reply = cwa_envelope.Answer(
-            exit=project.EXIT_REFUSED, report=f"{exc}\n", result={}
+            exit=project.EXIT_REFUSED,
+            report=f"{cwa_envelope.bounded_reason(str(exc))}\n",
+            result={},
         )
-    return reply.render(request.action)
+    try:
+        return reply.render(request.action)
+    except cwa_envelope.ReplyTooLargeError as exc:
+        return cwa_envelope.Answer(
+            exit=project.EXIT_REFUSED,
+            report=f"{cwa_envelope.bounded_reason(str(exc))}\n",
+            result={},
+        ).render(request.action)

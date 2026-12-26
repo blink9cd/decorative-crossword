@@ -70,7 +70,7 @@ def _featured(
 
 def fill_result(
     number: int,
-    svg: str,
+    svg: str | None,
     outcome: cw_search.SearchOutcome,
     config: cw_config.FillConfig,
 ) -> dict[str, object]:

@@ -44,6 +44,61 @@
       "timeout_seconds": 30,
       "cancelable": false
     },
+    "copy-bank": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "copy-bank", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "repair-bank": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "repair-bank", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "import-words": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "import-words", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "read-report": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "read-report", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "read-list": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "read-list", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "save-list": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "save-list", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "read-mask": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "read-mask", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "read-grid": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "read-grid", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "save-grid": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "save-grid", "--request", "{request}"],
+      "timeout_seconds": 60,
+      "cancelable": false
+    },
+    "delete-round": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "delete-round", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "reset-session": {
+      "command": ["{python}", "./cw_app/cw_app.py", "--action", "reset-session", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
     "command-line": {
       "command": ["{python}", "./cw_app/cw_app.py", "--action", "command-line", "--request", "{request}"],
       "timeout_seconds": 30,

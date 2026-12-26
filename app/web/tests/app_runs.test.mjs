@@ -222,6 +222,46 @@ test("a word-list shade says it drew no picture", async () => {
   assert.equal(status(page), "Shade on round 3: a word list draws no picture.");
 });
 
+test("a word-list shade carrying an unrelated warning still reports a word list draws no picture", async () => {
+  const listed = fixture("shade-word.json");
+  const page = await opened({
+    shade: () => ({
+      ...listed,
+      result: { ...listed.result, svg: null },
+      warnings: ["cell 3,9 (Q) belongs to no entry"],
+    }),
+  });
+  await click(page, "run-fill");
+  const words = byId(page, "setting-shade-words");
+  words.value = "lists/words.txt";
+  words.dispatchEvent(new page.win.Event("change", { bubbles: true }));
+  await click(page, "run-shade");
+  assert.equal(status(page), "Shade on round 3: a word list draws no picture.");
+  assert.match(byId(page, "result-note").textContent, /word list/);
+});
+
+test("a grid shade whose SVG was omitted reports omission instead of claiming a word list", async () => {
+  const shaded = fixture("shade-word.json");
+  const page = await opened({
+    shade: () => ({
+      ...shaded,
+      result: { ...shaded.result, svg: null, svg_omitted: true },
+      warnings: ["SVG omitted: reply size limit"],
+    }),
+  });
+  await click(page, "run-fill");
+  const word = byId(page, "setting-shade-word");
+  word.value = "ROSE";
+  word.dispatchEvent(new page.win.Event("change", { bubbles: true }));
+  await click(page, "run-shade");
+  assert.equal(
+    status(page),
+    "Shade on round 3: picture omitted (see warnings).",
+  );
+  assert.doesNotMatch(byId(page, "result-note").textContent, /word list/);
+  assert.match(byId(page, "result-note").textContent, /warnings/i);
+});
+
 test("settings with a problem stop a run before it starts", async () => {
   const page = await opened();
   await click(page, "run-fill");
@@ -301,6 +341,10 @@ test("runSummary reads a reply missing its fields", () => {
   assert.equal(
     runSummary("gaps", { action: "gaps", exit: 0, result: { gaps: [{}] } }, 2),
     "Gaps on round 2: 1 group listed.",
+  );
+  assert.equal(
+    runSummary("shade", { action: "shade", exit: 0, result: { svg: null } }, 2),
+    "Shade on round 2: a word list draws no picture.",
   );
 });
 

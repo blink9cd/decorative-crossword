@@ -16,7 +16,6 @@ point, so the tool keeps working wherever the repository is moved.
 from __future__ import annotations
 
 import argparse
-import stat
 import sys
 from pathlib import Path
 
@@ -51,7 +50,9 @@ sys.path[:0] = [str(Path(__file__).resolve().parent / "src"), str(PROJECT / "src
 # import whatever folder of that name it found above it; a fixed path fails at the import.
 sys.path.append(str(PROJECT / "stdio_utf8"))
 
-import cwa_dispatch  # noqa: E402 - import follows the sys.path bootstrap above
+import cw_text  # noqa: E402 - import follows the sys.path bootstrap above
+import cwa_dispatch  # noqa: E402 - same bootstrap
+import cwa_paths  # noqa: E402 - same bootstrap
 import cwa_request  # noqa: E402 - same bootstrap
 import stdio_utf8  # noqa: E402 - same bootstrap
 
@@ -88,18 +89,23 @@ def build_parser() -> argparse.ArgumentParser:
 def read_request_file(path: Path) -> bytes:
     """The request file's bytes, at most one past the cap, or RequestError.
 
-    Reading one byte past the cap is enough for the parser to refuse an oversize
-    request, without reading the rest of a file of any size.
+    Uses `cwa_paths.read_verified_bytes` (lstat reparse/link check, non-blocking
+    no-follow open, fstat `(st_dev, st_ino)` and `S_ISREG` verification, and
+    bounded read up to `MAX_REQUEST_BYTES + 1`).
     """
     try:
-        if not stat.S_ISREG(path.stat().st_mode):
-            raise cwa_request.RequestError(f"{path} is not a regular file")
-        with path.open("rb") as stream:
-            return stream.read(cwa_request.MAX_REQUEST_BYTES + 1)
+        data, st_size = cwa_paths.read_verified_bytes(
+            path, cwa_request.MAX_REQUEST_BYTES
+        )
     except OSError as exc:
         raise cwa_request.RequestError(
             f"could not read the request {path}: {exc}"
         ) from exc
+    if st_size > cwa_request.MAX_REQUEST_BYTES:
+        raise cwa_request.RequestError(
+            f"the request is over {cwa_request.MAX_REQUEST_BYTES} bytes"
+        )
+    return data
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -114,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
             args.action, read_request_file(args.request)
         )
     except cwa_request.RequestError as exc:
-        print(f"{_TOOL_NAME}: {exc}", file=sys.stderr)
+        print(f"{_TOOL_NAME}: {cw_text.visible(str(exc))}", file=sys.stderr)
         return 2
     print(cwa_dispatch.answer(request))
     return 0

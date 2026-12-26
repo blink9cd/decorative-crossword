@@ -128,7 +128,10 @@ class TestFixtureShapes(ContractCase):
     def test_preview(self) -> None:
         self.reply("fill")
         reply = self.reply("preview", round=1)
-        self.assertEqual(sorted(reply["result"]), ["svg"])
+        self.assertEqual(
+            sorted(reply["result"]),
+            ["report_path", "report_truncated", "svg", "svg_path"],
+        )
 
 
 class TestRunRequests(unittest.TestCase):
@@ -136,7 +139,11 @@ class TestRunRequests(unittest.TestCase):
 
     def _parse(self, action: str, **fields: object) -> cwa_request.Request:
         """`fields` (with a folder and a session) parsed for `action`."""
-        body = {"folder": "/a", "session": {"schema": 1}, **fields}
+        body = {
+            "folder": str(Path("/a").absolute()),
+            "session": {"schema": 1},
+            **fields,
+        }
         return cwa_request.parse_request(action, json.dumps(body).encode("utf-8"))
 
     def test_fill_takes_an_optional_source_round(self) -> None:

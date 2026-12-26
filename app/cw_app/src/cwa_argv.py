@@ -27,6 +27,7 @@ from types import MappingProxyType
 
 import cw_config
 import cw_feature
+import cwa_errors
 import cwa_paths
 import cwa_schema
 import cwa_session
@@ -150,17 +151,22 @@ def fill_argv(
     folder: Path,
     *,
     source_round: int | None,
+    source_path: str | None = None,
     out: Path,
     preview: Path,
 ) -> list[str]:
     """The `fill` argv `session` asks for, writing `out` and `preview`.
 
-    `source_round`, when given, makes the run finish that round's grid
-    (`--source`). The mask is passed as the folder's `shape.txt`, which holds
-    the session's mask after a save whose mask had no problems
+    `source_round` or `source_path`, when given, makes the run finish that
+    grid (`--source`). The mask is passed as the folder's `shape.txt`, which
+    holds the session's mask after a save whose mask had no problems
     (`cwa_session.save_session`); a caller refuses a session whose mask has
     problems before building its line.
     """
+    if source_round is not None and source_path is not None:
+        raise cwa_errors.RequestError(
+            "fill accepts source_round or source_path, not both"
+        )
     argv = ["fill"]
     for bank in session.banks:
         argv += _option("--bank", cwa_paths.shown_path(folder, bank))
@@ -170,6 +176,8 @@ def fill_argv(
         argv += _option("--mask", cwa_session.SHAPE_FILE)
     if source_round is not None:
         argv += _option("--source", _shown_grid(folder, source_round))
+    elif source_path is not None:
+        argv += _option("--source", cwa_paths.shown_path(folder, source_path))
     for pin in session.pins:
         argv += _option("--feature", _feature(pin))
     return argv + _section(folder, "fill", FILL_OPTIONS, session.fill)
@@ -206,17 +214,22 @@ def _shown_grid(folder: Path, number: int) -> str:
 
 
 def gaps_argv(
-    session: cwa_schema.Session, folder: Path, *, round_number: int, out: Path
+    session: cwa_schema.Session,
+    folder: Path,
+    *,
+    round_number: int,
+    out: Path,
+    use_mask: bool = True,
 ) -> list[str]:
     """The `gaps` argv `session` asks for on round `round_number`, drawing `out`.
 
     Its vocabulary is the session's banks with any `gaps` word lists, and its
-    mask the folder's `shape.txt`, as for `fill`.
+    mask the folder's `shape.txt`, when `use_mask` is true.
     """
     argv = _read_start("gaps", folder, round_number, out)
     for bank in session.banks:
         argv += _option("--bank", cwa_paths.shown_path(folder, bank))
-    if session.mask:
+    if use_mask and session.mask:
         argv += _option("--mask", cwa_session.SHAPE_FILE)
     return argv + _section(folder, "gaps", GAPS_OPTIONS, session.gaps)
 

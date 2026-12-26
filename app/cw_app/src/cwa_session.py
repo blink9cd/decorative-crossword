@@ -144,19 +144,25 @@ def is_adopted(folder: Path) -> bool:
     return not (folder / SESSION_FILE).exists()
 
 
-def load_session(folder: Path) -> cwa_schema.Session:
-    """The folder's session: `session.json`, or one adopted from `shape.txt`.
+#: The grid file a CLI-made folder may hold at its root when unmasked.
+_ROOT_GRID_FILE = "grid_source.json"
 
-    RequestError when the folder holds neither, or the file is unreadable or
-    not a schema 1 session.
+
+def load_session(folder: Path) -> cwa_schema.Session:
+    """The folder's session: `session.json`, or one adopted from `shape.txt` or `grid_source.json`.
+
+    RequestError when the folder holds none of those, or the file is unreadable
+    or not a schema 1 session.
     """
     if not is_adopted(folder):
         return _stored_session(folder)
     if (folder / SHAPE_FILE).exists():
         return _adopted_session(folder)
+    if os.path.lexists(folder / _ROOT_GRID_FILE):
+        return cwa_schema.default_session()
     raise cwa_errors.RequestError(
-        f"{folder} is not a crossword project: it holds neither {SESSION_FILE} "
-        f"nor {SHAPE_FILE}"
+        f"{folder} is not a crossword project: it holds none of {SESSION_FILE}, "
+        f"{SHAPE_FILE}, or {_ROOT_GRID_FILE}"
     )
 
 
@@ -184,16 +190,27 @@ def session_text(session: cwa_schema.Session) -> str:
 
 
 def save_session(folder: Path, session: cwa_schema.Session) -> list[MaskProblem]:
-    """Write `session.json`, and `shape.txt` when the mask is drawn and good.
+    """Write `session.json`, and write or remove `shape.txt` when the mask is clear.
 
     The session is always written, so no edit is lost to a bad mask. A mask
     with problems leaves `shape.txt` as it was, and the problems are returned
-    for the page to show.
+    for the page to show. An empty mask removes an existing regular `shape.txt`
+    so terminal runs see the unmasked state too.
     """
     problems = mask_problems(session.mask)
     _write(folder, SESSION_FILE, session_text(session))
     if session.mask and not problems:
         _write(folder, SHAPE_FILE, shape_text(session.mask))
+    elif not session.mask:
+        shape = folder / SHAPE_FILE
+        if os.path.lexists(shape) and not cwa_paths.is_link(shape):
+            cwa_paths.inside(folder, Path(SHAPE_FILE))
+            try:
+                shape.unlink()
+            except OSError as exc:
+                raise cwa_errors.RequestError(
+                    f"could not remove {SHAPE_FILE}: {exc}"
+                ) from exc
     return problems
 
 
@@ -211,14 +228,14 @@ def round_source(folder: Path, number: int) -> Path:
     naming the file it lacks.
     """
     rounds = folder / ROUNDS_DIR
-    if rounds.is_symlink():
+    if cwa_paths.is_link(rounds):
         raise cwa_errors.RequestError(
             f"{ROUNDS_DIR} is a link, not a folder: a round is "
             "read only from a folder of its own"
         )
     cwa_paths.inside(folder, Path(ROUNDS_DIR))
     path = round_dir(folder, number)
-    if path.is_symlink():
+    if cwa_paths.is_link(path):
         raise cwa_errors.RequestError(
             f"{ROUNDS_DIR}/{path.name} is a link, not a round folder: a round is "
             "read only from a folder of its own"
@@ -235,14 +252,14 @@ def round_numbers(folder: Path) -> list[int]:
     # Each step can meet a folder it may not read or search: `is_dir` raises
     # for a permission fault rather than answering False, so all are guarded.
     try:
-        if rounds.is_symlink() or not rounds.is_dir():
+        if cwa_paths.is_link(rounds) or not rounds.is_dir():
             return []
         cwa_paths.inside(folder, Path(ROUNDS_DIR))
         return sorted(
             int(entry.name)
             for entry in rounds.iterdir()
             if entry.is_dir()
-            and not entry.is_symlink()
+            and not cwa_paths.is_link(entry)
             and len(entry.name) == ROUND_DIGITS
             and entry.name.isascii()
             and entry.name.isdigit()

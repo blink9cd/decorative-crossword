@@ -1,0 +1,77 @@
+/* Editors and viewers added for GUI/CLI parity (kept separate so app.css stays compact). */
+
+.source-file-row,
+.report-actions,
+.report-pager,
+.grid-editor-actions,
+.list-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.pin-coords {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  grid-column: 1 / -1;
+}
+
+.pin-coords input {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.inline-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.grid-editor-cells {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), var(--cell));
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+}
+
+.grid-cell-input {
+  box-sizing: border-box;
+  width: var(--cell);
+  height: var(--cell);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--free);
+  color: var(--text);
+  font:
+    700 13px/1 ui-monospace,
+    SFMono-Regular,
+    monospace;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.grid-cell-input.stray {
+  outline: 2px dashed var(--error);
+  outline-offset: -3px;
+}
+
+.remedies-wrap {
+  margin: 8px 0;
+}
+
+.remedies-list {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}

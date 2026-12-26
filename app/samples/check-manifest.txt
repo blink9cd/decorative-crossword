@@ -12,6 +12,17 @@ actions:
   bank-answers: timeout 30s, not cancelable
   read-bank: timeout 30s, not cancelable
   save-bank: timeout 30s, not cancelable
+  copy-bank: timeout 30s, not cancelable
+  repair-bank: timeout 30s, not cancelable
+  import-words: timeout 30s, not cancelable
+  read-report: timeout 30s, not cancelable
+  read-list: timeout 30s, not cancelable
+  save-list: timeout 30s, not cancelable
+  read-mask: timeout 30s, not cancelable
+  read-grid: timeout 30s, not cancelable
+  save-grid: timeout 60s, not cancelable
+  delete-round: timeout 30s, not cancelable
+  reset-session: timeout 30s, not cancelable
   command-line: timeout 30s, not cancelable
   fill: timeout 900s, cancelable
   gaps: timeout 300s, cancelable

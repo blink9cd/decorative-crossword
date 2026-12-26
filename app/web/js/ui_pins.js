@@ -7,24 +7,33 @@
 // textContent or an attribute, never as markup.
 import { addPin, gridForm, pinLabel, removePin } from "./pins.js";
 
+/** Maximum `<option>` nodes populated into `#pin-choices` so huge banks stay responsive. */
+export const MAX_PIN_CHOICES = 200;
+
 /**
  * @typedef {import("./pins.js").Pin} Pin
  * @typedef {import("./ui_banks.js").BankAnswer} BankAnswer
  * @typedef {{answer: HTMLInputElement, choices: HTMLElement,
  *   dir: HTMLSelectElement, place: HTMLButtonElement, bare: HTMLButtonElement,
+ *   row?: HTMLInputElement, col?: HTMLInputElement,
+ *   placeCoords?: HTMLButtonElement,
  *   message: HTMLElement, list: HTMLElement}} PinElements
  * @typedef {{armPick: (chosen: (row: number, col: number) => void) => void,
- *   onChange: (pins: Pin[]) => void}} PinHandlers
+ *   onChange: (pins: Pin[]) => void,
+ *   hasGrid?: () => boolean}} PinHandlers
  */
 
 /**
  * The bank answer `text` names, matched as the grid holds it (case and
- * spacing aside), or an explanation of why there is none.
+ * spacing aside), or an explanation of why there is none. When `truncated` is
+ * true (the bank was paginated), an unlisted answer is accepted for the backend
+ * to validate on `fill`.
  * @param {readonly BankAnswer[]} answers
  * @param {string} text
+ * @param {boolean} [truncated]
  * @returns {{answer: string} | {problem: string}}
  */
-export function findAnswer(answers, text) {
+export function findAnswer(answers, text, truncated = false) {
   const form = gridForm(text).toUpperCase();
   if (!form) {
     return { problem: "Type an answer from the chosen banks first." };
@@ -33,6 +42,9 @@ export function findAnswer(answers, text) {
     (entry) => gridForm(entry.answer).toUpperCase() === form,
   );
   if (match === undefined) {
+    if (truncated) {
+      return { answer: form };
+    }
     return { problem: `${form} is not an answer in the chosen banks.` };
   }
   return { answer: match.answer };
@@ -47,6 +59,7 @@ export function findAnswer(answers, text) {
 export function mountPins(doc, els, handlers) {
   /** @type {BankAnswer[]} */
   let answers = [];
+  let answersTruncated = false;
   /** @type {Pin[]} */
   let pins = [];
   let placing = false;
@@ -71,7 +84,7 @@ export function mountPins(doc, els, handlers) {
 
   /** The chosen answer, or null after saying why there is none. */
   function chosen() {
-    const found = findAnswer(answers, els.answer.value);
+    const found = findAnswer(answers, els.answer.value, answersTruncated);
     if ("problem" in found) {
       say(found.problem);
       return null;
@@ -84,10 +97,35 @@ export function mountPins(doc, els, handlers) {
     if (answer === null) {
       return;
     }
+    if (handlers.hasGrid?.() === false) {
+      say(
+        "No mask grid to click. Enter 1-based Row and Col and click Pin at cell, or set a mask first.",
+      );
+      els.row?.focus();
+      return;
+    }
     const dir = els.dir.value;
     placing = true;
     say(`Choose the start cell for ${answer}, ${dir}. Escape cancels.`);
     handlers.armPick((row, col) => add(answer, { row, col, dir }));
+  });
+  els.placeCoords?.addEventListener("click", () => {
+    const answer = chosen();
+    if (answer === null) {
+      return;
+    }
+    const rowNum = Number(els.row?.value ?? "");
+    const colNum = Number(els.col?.value ?? "");
+    if (
+      !Number.isInteger(rowNum) ||
+      rowNum < 1 ||
+      !Number.isInteger(colNum) ||
+      colNum < 1
+    ) {
+      say("Enter whole numbers from 1 for Row and Col.");
+      return;
+    }
+    add(answer, { row: rowNum - 1, col: colNum - 1, dir: els.dir.value });
   });
   els.bare.addEventListener("click", () => {
     const answer = chosen();
@@ -108,6 +146,7 @@ export function mountPins(doc, els, handlers) {
         remove.setAttribute("aria-label", `Remove ${pin.answer}`);
         remove.addEventListener("click", () => {
           pins = removePin(pins, index);
+          say("");
           showPins();
           handlers.onChange(pins);
         });
@@ -118,9 +157,10 @@ export function mountPins(doc, els, handlers) {
   }
 
   return {
-    /** Offer the banks' answers. @param {readonly BankAnswer[]} next */
-    setAnswers(next) {
-      answers = [...next];
+    /** Offer the banks' answers. @param {readonly BankAnswer[]} next @param {boolean} [truncated] */
+    setAnswers(next, truncated = false) {
+      answers = next.slice(0, MAX_PIN_CHOICES);
+      answersTruncated = truncated;
       els.choices.replaceChildren(
         ...answers.map((entry) => {
           const option = doc.createElement("option");

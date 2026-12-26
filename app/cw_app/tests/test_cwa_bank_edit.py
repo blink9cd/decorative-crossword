@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cwa_fixtures as fx  # noqa: E402 - bootstraps every import below
 
 import cw_emit  # noqa: E402 - on sys.path once the fixtures are imported
-import cwa_envelope  # noqa: E402 - same bootstrap
+import cw_input  # noqa: E402 - same bootstrap
 import cwa_errors  # noqa: E402 - same bootstrap
 import cwa_paths  # noqa: E402 - same bootstrap
 import cwa_project_actions as actions  # noqa: E402 - same bootstrap
@@ -69,7 +69,10 @@ class TestReadBank(fx.FolderCase):
             _request("read-bank", folder=folder, bank="bank.json")
         )
         self.assertEqual(answer.exit, 0)
-        self.assertEqual(answer.result, {"text": _VALID_BANK})
+        self.assertEqual(answer.result["text"], _VALID_BANK)
+        self.assertTrue(answer.result["done"])
+        self.assertEqual(answer.result["next_offset"], len(_VALID_BANK))
+        self.assertEqual(answer.result["total_chars"], len(_VALID_BANK))
 
     def test_reads_a_broken_bank_so_the_operator_can_fix_it(self) -> None:
         folder = self.project()
@@ -78,7 +81,8 @@ class TestReadBank(fx.FolderCase):
         answer = actions.read_bank(
             _request("read-bank", folder=folder, bank="bank.json")
         )
-        self.assertEqual((answer.exit, answer.result), (0, {"text": broken}))
+        self.assertEqual((answer.exit, answer.result["text"]), (0, broken))
+        self.assertTrue(answer.result["done"])
 
     def test_reads_a_bank_in_a_subfolder(self) -> None:
         folder = self.project()
@@ -88,7 +92,8 @@ class TestReadBank(fx.FolderCase):
         answer = actions.read_bank(
             _request("read-bank", folder=folder, bank="banks/extra.json")
         )
-        self.assertEqual((answer.exit, answer.result), (0, {"text": _VALID_BANK}))
+        self.assertEqual((answer.exit, answer.result["text"]), (0, _VALID_BANK))
+        self.assertTrue(answer.result["done"])
 
     def test_refuses_an_unreadable_or_missing_bank(self) -> None:
         folder = self.project()
@@ -98,8 +103,12 @@ class TestReadBank(fx.FolderCase):
     def test_refuses_non_utf8_bank(self) -> None:
         folder = self.project()
         (folder / "bad.json").write_bytes(b"\xff\xfe")
-        with self.assertRaisesRegex(cwa_errors.RequestError, "could not read"):
-            actions.read_bank(_request("read-bank", folder=folder, bank="bad.json"))
+        answer = actions.read_bank(
+            _request("read-bank", folder=folder, bank="bad.json")
+        )
+        self.assertEqual(answer.exit, 2)
+        self.assertIn("could not read", answer.report)
+        self.assertEqual(answer.result, {"repairable": "utf8"})
 
     def test_refuses_a_path_outside_the_project_folder(self) -> None:
         folder = self.project()
@@ -208,20 +217,6 @@ class TestReadBank(fx.FolderCase):
                     _request("read-bank", folder=folder, bank="bank.json")
                 )
 
-    def test_refuses_bank_exceeding_reply_limit(self) -> None:
-        folder = self.project()
-        huge = folder / "huge.json"
-        huge.write_text(
-            "a" * (cwa_envelope.MAX_REPLY_BYTES + 1), encoding="utf-8", newline="\n"
-        )
-        with self.assertRaisesRegex(cwa_errors.RequestError, "reply limit"):
-            actions.read_bank(_request("read-bank", folder=folder, bank="huge.json"))
-        # Raw UTF-8 is under 1 MiB, but ASCII escaping (\uXXXX) pushes the reply over.
-        escaped = folder / "escaped.json"
-        escaped.write_text("\u00e9" * 200_000, encoding="utf-8", newline="\n")
-        with self.assertRaisesRegex(cwa_errors.RequestError, "reply limit"):
-            actions.read_bank(_request("read-bank", folder=folder, bank="escaped.json"))
-
 
 class TestSaveBank(fx.FolderCase):
     """save-bank validates JSON and bank schema before writing atomically in place."""
@@ -326,6 +321,37 @@ class TestSaveBank(fx.FolderCase):
                     )
         self.assertEqual(outside.read_text(encoding="utf-8"), _VALID_BANK)
         self.assertEqual((folder / "session.json").read_text(encoding="utf-8"), "{}")
+
+    def test_read_bank_preserves_crlf_and_uses_verified_open(self) -> None:
+        folder = self.project()
+        crlf_text = _VALID_BANK.replace("\n", "\r\n")
+        bank_path = folder / "crlf.json"
+        bank_path.write_bytes(crlf_text.encode("utf-8"))
+        answer = actions.read_bank(
+            _request("read-bank", folder=folder, bank="crlf.json")
+        )
+        self.assertEqual(answer.exit, 0)
+        self.assertEqual(answer.result["text"], crlf_text)
+
+        real_stat = bank_path.lstat()
+        reparse = mock.MagicMock(st_mode=real_stat.st_mode, st_file_attributes=0x400)
+        with (
+            mock.patch.object(Path, "lstat", return_value=reparse),
+            self.assertRaisesRegex(cwa_errors.RequestError, "reparse"),
+        ):
+            actions.read_bank(_request("read-bank", folder=folder, bank="crlf.json"))
+
+        with (
+            mock.patch.object(cw_input, "MAX_INPUT_BYTES", 4),
+            self.assertRaisesRegex(cwa_errors.RequestError, "larger than"),
+        ):
+            actions.read_bank(_request("read-bank", folder=folder, bank="crlf.json"))
+
+        (folder / "bom.json").write_bytes(b"\xef\xbb\xbf" + _VALID_BANK.encode("utf-8"))
+        bom = actions.read_bank(_request("read-bank", folder=folder, bank="bom.json"))
+        self.assertEqual(bom.exit, 2)
+        self.assertIn("byte-order mark", bom.report)
+        self.assertEqual(bom.result, {"repairable": "bom"})
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

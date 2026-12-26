@@ -40,7 +40,13 @@
           9
         ]
       ],
-      "featured": []
+      "featured": [],
+      "report_path": "rounds/002/report.txt",
+      "svg_path": "rounds/002/preview.svg",
+      "remedies": [
+        "add a bank answer that crosses (3, 9), or remove that letter in Edit source grid"
+      ],
+      "report_truncated": false
     }
   }
 }

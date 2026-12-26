@@ -387,8 +387,13 @@ before reporting one of those as a defect.
 
 `app/` holds a Mac app for the same tool: one window that edits a crossword project (the mask,
 the banks, the pinned answers, and the settings) and runs `fill`, `gaps`, `shade`, and
-`preview` for it, showing each round's SVG. Everything it does is a run of this command-line
-tool, and the command line works without it.
+`preview` for it, showing each round's SVG. It also edits project-local `.json` banks in place
+(with cross-bank theme merging, paginated answer lookup, and chunked I/O up to 32 MiB), imports
+plain-text word lists (`import-words`), edits companion plain-text lists, clears or imports
+masks, copies external banks into the project, offers confirmed UTF-8/BOM repair, edits a
+round's source grid into a new round with stray highlighting, displays full saved reports,
+exports the active SVG or grid JSON, deletes rounds, and resets a malformed `session.json`.
+Everything it does is a run of this command-line tool, and the command line works without it.
 
 There is no download. You build the app from this source on your own Mac, and the kit in
 `page_app_kit/` signs it through `signed_app/` with a certificate from your own keychain, a
@@ -420,17 +425,28 @@ not a linked git worktree, and install again after moving the clone, since the a
 where the tool lives. `--dry-bundle <folder>` builds, signs, and verifies the app into that
 folder and installs nothing, and the `uninstall-app` mode removes the app.
 
-**What it touches.** The app writes only inside the project folder you open: the session, the
-mask, one folder per round under `rounds/`, and any `.json` word-bank file inside that folder
-you explicitly save in the bank editor (validated before an atomic overwrite). Outside that
-folder it writes nothing of the crossword's: each run's request file sits in the app's own
-folder under `~/Library/Application Support/`, its recent-projects list is a preference, and
-**Export SVG** saves a copy of a round's picture where you choose in the save panel. External
-or shared banks outside the project folder are read-only, and runs never write a letter, an
-answer, or a rating back into a bank or into a round's `grid_source.json`. As on the command
-line, the SVG is the only product.
+**What it touches.** The app writes only inside the project folder you open: `session.json`
+(with `session.json.bak` or numbered backups on **Reset session**), `shape.txt` (removed when
+**Clear mask** saves), one folder per round under `rounds/` (published whole from `.draft-*`
+folders; removed on **Delete round**), `.reports/` (`last-gaps.txt`, `last-shade.txt`,
+`last-preview.txt`, and their latest SVGs for full-report viewing and active export),
+project-local companion plain-text lists (`.txt`, `.lst`, `.dict`, `.words`, `.csv`) you
+create or save, and any project-local `.json` word-bank file you save, create or merge with
+**Import words** (`import-words`), copy in with **Copy into project**, or repair with
+**Repair**. Completed writes are validated before atomic replacement; chunked saves stage
+`.bank-save-<id>.tmp` metadata and append-only `.bank-save-<id>.data.tmp` files inside the
+project folder until commit or cleanup (stale `.bank-save-*.tmp` files are swept after an
+hour). Outside that folder it writes nothing of the crossword's: each run's request file sits
+under `~/Library/Application Support/`, its recent-projects list is a preference, and
+**Export SVG** (for the active Preview, Gaps, or Shade picture) and **Export grid JSON** save
+copies where you choose. External or shared banks outside the project folder are read-only,
+and runs never write a letter, an answer, or a rating back into a bank or into an existing
+round's `grid_source.json`. As on the command line, the SVG is the only product.
 
 `app/app.md` covers using the app, and `page_app_kit/page_app_kit.md` the kit.
+
+<!-- prose: ignore[docs-path] shipped README screenshot -->
+![Decorative Crossword macOS app open on the heart-shaped sample project](docs/decorative-crossword-app.webp)
 
 ## Running the tests
 
@@ -452,8 +468,11 @@ describes, `app/test_app.py` also builds and signs the app into a temporary fold
 nothing, and runs two live round trips through it and loads its page in the app's window;
 elsewhere it skips that part and says why.
 The page's own suites run from `app/web` with Node.js, after `npm ci` there: `npm test`, and
-`npm run e2e` for the browser checks, which need Playwright's WebKit
-(`npx playwright install webkit`).
+`GATE_PYTHON="<python>" npm run e2e` for the browser checks, which need Playwright's WebKit
+(`npx playwright install webkit`). `GATE_PYTHON` names a Python 3.11 or later interpreter for
+the loopback server, such as the venv's Python from [Install](#install) (it defaults to
+`python3` when unset), and `DCW_STAGE` optionally selects the staging folder (a fresh
+temporary folder when unset).
 
 Two kinds of comment in the source are read by checks run before each release, and nothing
 here reads them. A `# fuzz-target` line marks a function that parses untrusted input, which

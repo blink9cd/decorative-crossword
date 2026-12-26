@@ -17,6 +17,8 @@
          check from requesting /favicon.ico and logging its 404. -->
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="css/editors.css" />
+    <link rel="stylesheet" href="css/confirm.css" />
     <script type="module" src="js/main.js"></script>
   </head>
   <body>
@@ -54,6 +56,8 @@
             <input id="mask-cols" type="number" min="1" step="1" />
             <button type="button" id="mask-undo" disabled>Undo</button>
             <button type="button" id="mask-redo" disabled>Redo</button>
+            <button type="button" id="mask-clear" disabled>Clear mask</button>
+            <button type="button" id="mask-import">Import mask</button>
           </div>
           <p id="mask-hint" class="hint">
             Set the rows and columns to start a mask. Click or drag to switch
@@ -75,8 +79,22 @@
               in.
             </p>
             <ol id="bank-list" class="bank-list"></ol>
-            <button type="button" id="bank-add">Add bank</button>
+            <div class="bank-actions">
+              <button type="button" id="bank-add">Add bank</button>
+              <button
+                type="button"
+                id="bank-import-toggle"
+                aria-expanded="false"
+              >
+                Import words
+              </button>
+            </div>
             <ul id="bank-errors" class="errors" aria-label="Bank problems"></ul>
+            <ul
+              id="bank-warnings"
+              class="errors"
+              aria-label="Bank warnings"
+            ></ul>
             <div id="bank-editor" class="bank-editor" hidden>
               <label id="bank-editor-label" for="bank-editor-text"
                 >Edit bank</label
@@ -99,11 +117,70 @@
                 <button type="button" id="bank-close">Close</button>
               </div>
             </div>
+            <div id="bank-importer" class="bank-editor" hidden>
+              <label for="import-target">Import target</label>
+              <select id="import-target">
+                <option value="">Create new bank file</option>
+              </select>
+              <div id="import-filename-wrap" class="import-field">
+                <label for="import-filename">New bank filename</label>
+                <input
+                  id="import-filename"
+                  type="text"
+                  value="imported-words.json"
+                  autocomplete="off"
+                />
+              </div>
+              <div class="import-file-row">
+                <button type="button" id="import-choose-file">
+                  Choose word list file
+                </button>
+                <button type="button" id="import-clear-file" hidden>
+                  Clear file
+                </button>
+              </div>
+              <p id="import-file-label" class="hint">No file chosen</p>
+              <label for="import-text">Or paste words (one per line)</label>
+              <textarea
+                id="import-text"
+                class="bank-editor-text"
+                rows="6"
+                spellcheck="false"
+              ></textarea>
+              <p
+                id="import-error"
+                class="field-error"
+                role="alert"
+                aria-live="assertive"
+              ></p>
+              <p
+                id="import-summary"
+                class="hint"
+                role="status"
+                aria-live="polite"
+              ></p>
+              <ul
+                id="import-invalid-list"
+                class="errors"
+                aria-label="Skipped invalid words"
+              ></ul>
+              <div class="bank-editor-actions">
+                <button type="button" id="import-run">Import</button>
+                <button type="button" id="import-close">Close</button>
+              </div>
+            </div>
             <details class="bank-contents">
               <summary>Answers and themes</summary>
               <h3 id="themes-heading">Themes</h3>
               <ul id="theme-list" aria-labelledby="themes-heading"></ul>
               <h3 id="answers-heading">Answers</h3>
+              <div id="answer-pager" class="answer-pager" hidden>
+                <span id="answer-count" class="hint"></span>
+                <button type="button" id="answer-prev" disabled>
+                  Previous
+                </button>
+                <button type="button" id="answer-next" disabled>Next</button>
+              </div>
               <ul id="answer-list" aria-labelledby="answers-heading"></ul>
             </details>
           </section>
@@ -125,13 +202,59 @@
               </select>
               <button type="button" id="pin-place">Place on grid</button>
               <button type="button" id="pin-bare">Pin anywhere</button>
+              <div class="pin-coords">
+                <label for="pin-row">Row</label>
+                <input id="pin-row" type="number" min="1" step="1" />
+                <label for="pin-col">Col</label>
+                <input id="pin-col" type="number" min="1" step="1" />
+              </div>
+              <button type="button" id="pin-place-coords">Pin at cell</button>
             </div>
             <p id="pin-message" class="hint" aria-live="polite"></p>
             <ul id="pin-list" class="pin-list" aria-label="Pinned answers"></ul>
           </section>
           <section class="panel" aria-labelledby="settings-heading">
             <h2 id="settings-heading">Settings</h2>
+            <div class="source-file-row">
+              <button type="button" id="source-file-choose">
+                Choose source file
+              </button>
+              <button type="button" id="source-file-clear" hidden>
+                Clear source file
+              </button>
+              <span id="source-file-label" class="hint"
+                >No source file chosen</span
+              >
+            </div>
             <div id="settings-body" class="settings"></div>
+            <div id="list-editor" class="inline-editor" hidden>
+              <label id="list-editor-label" for="list-editor-text"
+                >Edit list</label
+              >
+              <input
+                id="list-editor-path"
+                type="text"
+                autocomplete="off"
+                aria-label="List filename"
+              />
+              <textarea
+                id="list-editor-text"
+                class="bank-editor-text"
+                rows="8"
+                spellcheck="false"
+              ></textarea>
+              <p
+                id="list-editor-error"
+                class="field-error"
+                role="alert"
+                aria-live="assertive"
+              ></p>
+              <div class="list-editor-actions">
+                <button type="button" id="list-editor-save">Save list</button>
+                <button type="button" id="list-editor-revert">Revert</button>
+                <button type="button" id="list-editor-close">Close</button>
+              </div>
+            </div>
           </section>
         </div>
         <section id="results" class="results" aria-labelledby="results-heading">
@@ -142,6 +265,39 @@
             <button type="button" id="round-forward" disabled>Forward</button>
             <button type="button" id="round-show" disabled>Show round</button>
             <button type="button" id="round-export" disabled>Export SVG</button>
+            <button type="button" id="round-export-json" disabled>
+              Export grid JSON
+            </button>
+            <button type="button" id="round-reveal" disabled>
+              Reveal round
+            </button>
+            <button type="button" id="round-edit-grid" disabled>
+              Edit source grid
+            </button>
+            <button type="button" id="round-delete" disabled>
+              Delete round
+            </button>
+          </div>
+          <div id="grid-editor" class="inline-editor" hidden>
+            <p id="grid-editor-label" class="hint">Editing source grid</p>
+            <div
+              id="grid-editor-cells"
+              class="grid-editor-cells"
+              role="group"
+              aria-label="Source grid cells"
+            ></div>
+            <p
+              id="grid-editor-error"
+              class="field-error"
+              role="alert"
+              aria-live="assertive"
+            ></p>
+            <div class="grid-editor-actions">
+              <button type="button" id="grid-editor-save">
+                Save as new round
+              </button>
+              <button type="button" id="grid-editor-close">Close</button>
+            </div>
           </div>
           <div class="result-views">
             <figure class="picture">
@@ -167,20 +323,72 @@
               </ul>
             </div>
           </div>
+          <div id="result-remedies-wrap" class="remedies-wrap" hidden>
+            <h3 id="remedies-heading">Suggested fixes</h3>
+            <ul
+              id="result-remedies"
+              class="remedies-list"
+              aria-labelledby="remedies-heading"
+            ></ul>
+          </div>
           <h3 id="report-heading">Report</h3>
+          <div class="report-actions">
+            <button type="button" id="report-view-full" disabled>
+              View full report
+            </button>
+            <button type="button" id="report-reveal" disabled>
+              Reveal report
+            </button>
+          </div>
           <pre
             id="result-report"
             class="report"
             tabindex="0"
             aria-labelledby="report-heading"
           ></pre>
+          <div id="report-full-viewer" class="inline-editor" hidden>
+            <div class="report-pager">
+              <span id="report-full-info" class="hint"></span>
+              <button type="button" id="report-full-prev" disabled>
+                Previous
+              </button>
+              <button type="button" id="report-full-next" disabled>Next</button>
+              <button type="button" id="report-full-close">Close</button>
+            </div>
+            <pre id="report-full-text" class="report" tabindex="0"></pre>
+          </div>
           <ul id="result-warnings" class="errors" aria-label="Warnings"></ul>
           <div class="command">
+            <select id="command-mode" aria-label="Command mode">
+              <option value="fill">Fill</option>
+              <option value="fill-again">Fill again</option>
+              <option value="gaps">Gaps</option>
+              <option value="shade">Shade</option>
+              <option value="preview">Preview</option>
+            </select>
             <button type="button" id="copy-command">Copy command</button>
             <code id="command-text" class="command-text"></code>
           </div>
         </section>
       </div>
     </main>
+    <div
+      id="confirm-dialog"
+      class="confirm-overlay"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-message"
+      hidden
+    >
+      <div class="confirm-card">
+        <h2 id="confirm-title">Discard unsaved edits?</h2>
+        <p id="confirm-message"></p>
+        <div class="confirm-actions">
+          <button type="button" id="confirm-cancel">Cancel</button>
+          <button type="button" id="confirm-accept">Discard</button>
+        </div>
+      </div>
+    </div>
   </body>
 </html>

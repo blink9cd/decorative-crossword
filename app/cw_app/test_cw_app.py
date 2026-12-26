@@ -9,18 +9,23 @@ and the floors keep one that stops being discovered from vanishing unnoticed.
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
+import os
 import shutil
+import stat
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 import cw_app  # noqa: E402 - import follows the sys.path bootstrap above
+import cwa_paths  # noqa: E402 - on sys.path once the entry point is imported
 import cwa_request  # noqa: E402 - on sys.path once the entry point is imported
 
 #: Per-file floors. A grouped file that stops being discovered (a rename, a
@@ -29,21 +34,29 @@ import cwa_request  # noqa: E402 - on sys.path once the entry point is imported
 #: mypy names a non-package module by its basename, so a bare `test_cli.py`
 #: would collide with another folder's.
 _MIN_GROUPED_TESTS_BY_FILE: dict[str, int] = {
-    "test_cwa_request.py": 28,
+    "test_cwa_request.py": 31,
     "test_cwa_schema.py": 37,
     "test_cwa_paths.py": 18,
     "test_cwa_session.py": 28,
     "test_cwa_argv.py": 26,
-    "test_cwa_project_actions.py": 21,
+    "test_cwa_project_actions.py": 25,
     "test_cwa_bank_edit.py": 21,
-    "test_cwa_adopt.py": 12,
-    "test_cwa_dispatch.py": 10,
+    "test_cwa_bank_chunks.py": 7,
+    "test_cwa_bank_stage.py": 11,
+    "test_cwa_word_import.py": 17,
+    "test_cwa_adopt.py": 13,
+    "test_cwa_dispatch.py": 14,
     "test_cwa_cli.py": 5,
     "test_cwa_run_argv.py": 11,
     "test_cwa_run_rounds.py": 13,
-    "test_cwa_run_fill.py": 19,
-    "test_cwa_run_reads.py": 14,
+    "test_cwa_run_fill.py": 21,
+    "test_cwa_run_reads.py": 18,
     "test_cwa_run_contract.py": 15,
+    "test_cwa_bank_parity.py": 12,
+    "test_cwa_file_parity.py": 9,
+    "test_cwa_grid_parity.py": 8,
+    "test_cwa_bank_file_edges.py": 5,
+    "test_cwa_grid_edges.py": 2,
 }
 
 
@@ -165,6 +178,142 @@ class TestMain(MainCase):
         self.assertEqual(caught.exception.code, 2)
 
 
+class TestReadRequestFileHardening(MainCase):
+    """`read_request_file` opens with O_NONBLOCK/O_NOFOLLOW and verifies fstat."""
+
+    def test_opens_with_nonblock_and_nofollow_flags(self) -> None:
+        path = Path(self._request(b'{"mask": []}'))
+        seen_flags: list[int] = []
+        real_open = os.open
+
+        def spy_open(
+            target: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+            flags: int,
+            mode: int = 0o777,
+        ) -> int:
+            seen_flags.append(flags)
+            return real_open(target, flags, mode)
+
+        with mock.patch.object(os, "open", spy_open):
+            data = cw_app.read_request_file(path)
+        self.assertEqual(data, b'{"mask": []}')
+        self.assertEqual(len(seen_flags), 1)
+        expected = (
+            os.O_RDONLY
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_NOCTTY", 0)
+            | getattr(os, "O_BINARY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+        )
+        self.assertEqual(seen_flags[0] & expected, expected)
+
+    def test_refuses_symlink_or_windows_reparse_point(self) -> None:
+        path = Path(self._request(b"{}"))
+        fake_reparse = mock.MagicMock(
+            st_mode=stat.S_IFREG | 0o644,
+            st_file_attributes=0x400,
+        )
+        with (
+            mock.patch.object(Path, "lstat", return_value=fake_reparse),
+            self.assertRaisesRegex(cwa_request.RequestError, "link|reparse"),
+        ):
+            cw_app.read_request_file(path)
+
+    def test_refuses_toctou_swap_and_non_regular_fstat(self) -> None:
+        path = Path(self._request(b"{}"))
+        real_stat = path.lstat()
+        swapped = mock.MagicMock(
+            st_mode=real_stat.st_mode,
+            st_dev=real_stat.st_dev,
+            st_ino=real_stat.st_ino + 1,
+            st_size=2,
+        )
+        with (
+            mock.patch.object(os, "fstat", return_value=swapped),
+            self.assertRaisesRegex(cwa_request.RequestError, "replaced|regular"),
+        ):
+            cw_app.read_request_file(path)
+
+        fifo_stat = mock.MagicMock(
+            st_mode=stat.S_IFIFO | 0o600,
+            st_dev=real_stat.st_dev,
+            st_ino=real_stat.st_ino,
+            st_size=0,
+        )
+        with (
+            mock.patch.object(os, "fstat", return_value=fifo_stat),
+            self.assertRaisesRegex(cwa_request.RequestError, "regular"),
+        ):
+            cw_app.read_request_file(path)
+
+    def test_handles_eloop_and_unverifiable_inode_and_short_reads(self) -> None:
+        path = Path(self._request(b'{"a":1}'))
+        with (
+            mock.patch.object(cwa_paths, "_O_NOFOLLOW", 1),
+            mock.patch.object(
+                os, "open", side_effect=OSError(errno.ELOOP, "too many links")
+            ),
+            self.assertRaisesRegex(cwa_request.RequestError, "symbolic link"),
+        ):
+            cw_app.read_request_file(path)
+
+        with (
+            mock.patch.object(
+                os, "open", side_effect=PermissionError(errno.EACCES, "denied")
+            ),
+            self.assertRaisesRegex(cwa_request.RequestError, "could not read"),
+        ):
+            cw_app.read_request_file(path)
+
+        zero_ino = mock.MagicMock(
+            st_mode=stat.S_IFREG | 0o644,
+            st_dev=1,
+            st_ino=0,
+            st_size=7,
+            st_file_attributes=0,
+        )
+        with (
+            mock.patch.object(cwa_paths, "_O_NOFOLLOW", 0),
+            mock.patch.object(Path, "lstat", return_value=zero_ino),
+            mock.patch.object(os, "fstat", return_value=zero_ino),
+            self.assertRaisesRegex(cwa_request.RequestError, "swap"),
+        ):
+            cw_app.read_request_file(path)
+
+        # Short reads concatenate cleanly; read loop stops at cap if file grows after fstat.
+        pieces = iter([b'{"a":', b"1}", b""])
+        with mock.patch.object(os, "read", side_effect=lambda _fd, _n: next(pieces)):
+            self.assertEqual(cw_app.read_request_file(path), b'{"a":1}')
+
+        with (
+            mock.patch.object(cwa_request, "MAX_REQUEST_BYTES", 4),
+            mock.patch.object(
+                os,
+                "fstat",
+                return_value=mock.MagicMock(
+                    st_mode=path.lstat().st_mode,
+                    st_dev=path.lstat().st_dev,
+                    st_ino=path.lstat().st_ino,
+                    st_size=4,
+                ),
+            ),
+        ):
+            self.assertEqual(cw_app.read_request_file(path), b'{"a":')
+
+        real_stat = path.lstat()
+        huge_stat = mock.MagicMock(
+            st_mode=real_stat.st_mode,
+            st_dev=real_stat.st_dev,
+            st_ino=real_stat.st_ino,
+            st_size=cwa_request.MAX_REQUEST_BYTES + 1,
+        )
+        with (
+            mock.patch.object(os, "fstat", return_value=huge_stat),
+            self.assertRaisesRegex(cwa_request.RequestError, "bytes"),
+        ):
+            cw_app.read_request_file(path)
+
+
 class TestProjectRoot(unittest.TestCase):
     """The crossword is found at the root, two levels above the backend's file."""
 
@@ -188,6 +337,24 @@ class TestHelp(unittest.TestCase):
             cw_app.main(["--help"])
         for words in ("--action", "--request", "Prerequisites"):
             self.assertIn(words, out.getvalue())
+
+    def test_main_escapes_control_characters_in_request_error(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(
+                cw_app,
+                "read_request_file",
+                side_effect=cwa_request.RequestError("bad\x1b[31mpath\u202e"),
+            ),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = cw_app.main(["--action", "check-mask", "--request", "req.json"])
+        self.assertEqual(code, 2)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn(r"\x1b", err.getvalue())
+        self.assertIn(r"\u202e", err.getvalue())
+        self.assertNotIn("\x1b", err.getvalue())
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

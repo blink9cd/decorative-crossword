@@ -23,9 +23,11 @@ import { roundLabel } from "./rounds.js";
  * @typedef {{pins: readonly import("./pins.js").Pin[], mask: readonly string[],
  *   round: number}} ReplyContext
  * @typedef {{navigator: {clipboard?: any}, ClipboardItem?: any}} ClipboardEnv
- * @typedef {{commandText: () => Promise<string | null>,
+ * @typedef {{commandText: (mode?: string) => Promise<string | null>,
  *   copied: (ok: boolean, text: string | null) => void,
- *   clipboard: ClipboardEnv}} ResultHandlers
+ *   clipboard: ClipboardEnv,
+ *   onViewFullReport?: () => void,
+ *   onRevealReport?: () => void}} ResultHandlers
  */
 
 /** What the note says with no picture yet. */
@@ -34,6 +36,9 @@ const NO_PICTURE_YET = "Fill to draw a grid.";
 /** What the note says for a run that draws no picture. */
 const NO_PICTURE =
   "This run draws no picture: a word list is ranked, not drawn.";
+
+/** What the note says when a drawing run omits its picture (e.g. reply limit). */
+const PICTURE_OMITTED = "No picture shown for this run (see warnings).";
 
 /**
  * `svg` as a `data:` URL, its text percent-encoded, so any character in it
@@ -121,7 +126,10 @@ function markLabel(row, col, letter, kinds) {
  * @param {Document} doc
  * @param {{picture: HTMLElement, note: HTMLElement, overlay: HTMLElement,
  *   report: HTMLElement, warnings: HTMLElement, copy: HTMLButtonElement,
- *   command: HTMLElement, section: HTMLElement}} els
+ *   command: HTMLElement, section: HTMLElement,
+ *   remediesWrap?: HTMLElement, remedies?: HTMLElement,
+ *   reportViewFull?: HTMLButtonElement, reportReveal?: HTMLButtonElement,
+ *   commandMode?: HTMLSelectElement}} els
  * @param {ResultHandlers} handlers
  */
 export function mountResults(doc, els, handlers) {
@@ -132,12 +140,13 @@ export function mountResults(doc, els, handlers) {
   /** The letters of the last fill, and its round. */
   let letters = { round: 0, rows: /** @type {string[] | null} */ (null) };
 
-  /** @param {string | null} svg @param {number} round */
-  function showPicture(svg, round) {
+  /** @param {string | null} svg @param {number} round @param {string | undefined} action @param {boolean} svgOmitted */
+  function showPicture(svg, round, action, svgOmitted) {
     if (svg === null) {
       img.hidden = true;
       img.removeAttribute("src");
-      els.note.textContent = NO_PICTURE;
+      els.note.textContent =
+        action === "shade" && !svgOmitted ? NO_PICTURE : PICTURE_OMITTED;
       return;
     }
     img.src = svgDataUrl(svg);
@@ -184,7 +193,8 @@ export function mountResults(doc, els, handlers) {
   }
 
   els.copy.addEventListener("click", () => {
-    const text = handlers.commandText();
+    const mode = els.commandMode?.value ?? "fill";
+    const text = handlers.commandText(mode);
     const copied = copyText(
       handlers.clipboard.navigator,
       text,
@@ -195,6 +205,12 @@ export function mountResults(doc, els, handlers) {
       handlers.copied(ok, line);
     });
   });
+  els.reportViewFull?.addEventListener("click", () =>
+    handlers.onViewFullReport?.(),
+  );
+  els.reportReveal?.addEventListener("click", () =>
+    handlers.onRevealReport?.(),
+  );
 
   return {
     /**
@@ -204,11 +220,17 @@ export function mountResults(doc, els, handlers) {
      */
     showReply(reply, context) {
       const result = reply.result ?? {};
+      const warnings = reply.warnings ?? [];
       if (Array.isArray(result.rows)) {
         letters = { round: context.round, rows: result.rows };
       }
       if ("svg" in result) {
-        showPicture(result.svg, context.round);
+        showPicture(
+          result.svg,
+          context.round,
+          reply.action,
+          Boolean(result.svg_omitted),
+        );
       }
       showMarks(
         overlayFromReply(reply, context.pins),
@@ -216,8 +238,27 @@ export function mountResults(doc, els, handlers) {
         context.round,
       );
       els.report.textContent = reply.report ?? "";
+      const remedies = Array.isArray(result.remedies) ? result.remedies : [];
+      if (els.remediesWrap !== undefined && els.remedies !== undefined) {
+        els.remediesWrap.hidden = remedies.length === 0;
+        els.remedies.replaceChildren(
+          ...remedies.map((line) => {
+            const item = doc.createElement("li");
+            item.textContent = line;
+            return item;
+          }),
+        );
+      }
+      const hasReportPath =
+        typeof result.report_path === "string" && result.report_path.length > 0;
+      if (els.reportViewFull !== undefined) {
+        els.reportViewFull.disabled = !hasReportPath;
+      }
+      if (els.reportReveal !== undefined) {
+        els.reportReveal.disabled = !hasReportPath;
+      }
       els.warnings.replaceChildren(
-        ...(reply.warnings ?? []).map((warning) => {
+        ...warnings.map((warning) => {
           const item = doc.createElement("li");
           item.textContent = warning;
           return item;
@@ -231,6 +272,16 @@ export function mountResults(doc, els, handlers) {
       els.note.textContent = NO_PICTURE_YET;
       els.overlay.replaceChildren();
       els.report.textContent = "";
+      if (els.remediesWrap !== undefined && els.remedies !== undefined) {
+        els.remediesWrap.hidden = true;
+        els.remedies.replaceChildren();
+      }
+      if (els.reportViewFull !== undefined) {
+        els.reportViewFull.disabled = true;
+      }
+      if (els.reportReveal !== undefined) {
+        els.reportReveal.disabled = true;
+      }
       els.warnings.replaceChildren();
       els.command.textContent = "";
       letters = { round: 0, rows: null };

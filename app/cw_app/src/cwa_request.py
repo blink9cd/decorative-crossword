@@ -12,6 +12,7 @@ particular working directory, so a relative one would mean nothing.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +34,13 @@ _T = TypeVar("_T")
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 
 
+#: Safe identifier for staged chunked bank saves (no path separators or dots).
+_CHUNK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+#: Lowercase SHA-256 hex digest for verifying a bank did not change mid-read.
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
 @dataclass(frozen=True)
 class Request:
     """One parsed request: the action, and whichever of its fields that action reads."""
@@ -44,8 +52,22 @@ class Request:
     banks: tuple[str, ...] | None = None
     bank: str | None = None
     text: str | None = None
+    offset: int | None = None
+    limit: int | None = None
+    expected_sha256: str | None = None
+    chunk_id: str | None = None
+    chunk_index: int | None = None
+    done: bool | None = None
+    source_path: str | None = None
+    words_text: str | None = None
+    create: bool | None = None
     source_round: int | None = None
     round_number: int | None = None
+    target: str | None = None
+    mode: str | None = None
+    path: str | None = None
+    rows: tuple[str, ...] | None = None
+    kind: str | None = None
 
 
 def _folder(value: object) -> Path:
@@ -88,6 +110,64 @@ def _text(value: object) -> str:
     return value
 
 
+def _non_negative_int(name: str) -> Callable[[object], int]:
+    """Reader for a non-negative integer field named `name`."""
+
+    def read(value: object) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise RequestError(f"{name} must be a non-negative integer")
+        return value
+
+    return read
+
+
+def _positive_int(name: str) -> Callable[[object], int]:
+    """Reader for a positive integer field named `name`."""
+
+    def read(value: object) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise RequestError(f"{name} must be a positive integer")
+        return value
+
+    return read
+
+
+def _bool_field(name: str) -> Callable[[object], bool]:
+    """Reader for a boolean field named `name`."""
+
+    def read(value: object) -> bool:
+        if not isinstance(value, bool):
+            raise RequestError(f"{name} must be a boolean")
+        return value
+
+    return read
+
+
+def _expected_sha256(value: object) -> str:
+    """Optional 64-character lowercase hex digest for chunked reads."""
+    if not isinstance(value, str) or not _SHA256_RE.fullmatch(value):
+        raise RequestError(
+            "expected_sha256 must be a 64-character lowercase hex digest"
+        )
+    return value
+
+
+def _chunk_id(value: object) -> str:
+    """Safe upload token for chunked bank saves."""
+    if not isinstance(value, str) or not _CHUNK_ID_RE.fullmatch(value):
+        raise RequestError(
+            "chunk_id must be 1 to 64 letters, digits, underscores, or hyphens"
+        )
+    return value
+
+
+def _words_text(value: object) -> str:
+    """Raw pasted word-list text submitted for importing."""
+    if not isinstance(value, str):
+        raise RequestError("words_text must be a string")
+    return value
+
+
 def _source_round(value: object) -> int | None:
     """null, or the number of a round, from 1."""
     if value is None:
@@ -104,6 +184,37 @@ def _round(value: object) -> int:
     return value
 
 
+def _rows(value: object) -> tuple[str, ...]:
+    """Grid rows submitted to `save-grid`: a list of text rows."""
+    if not isinstance(value, list) or not all(isinstance(row, str) for row in value):
+        raise RequestError("rows must be a list of text rows")
+    return tuple(value)
+
+
+def _optional_text(name: str) -> Callable[[object], str | None]:
+    """Reader for a nullable non-empty text field named `name`."""
+
+    def read(value: object) -> str | None:
+        if value is None:
+            return None
+        if not cwa_schema.is_text(value):
+            raise RequestError(f"{name} must be null or non-empty text")
+        return str(value)
+
+    return read
+
+
+def _non_empty_text(name: str) -> Callable[[object], str]:
+    """Reader for a required non-empty text field named `name`."""
+
+    def read(value: object) -> str:
+        if not cwa_schema.is_text(value):
+            raise RequestError(f"{name} must be non-empty text")
+        return str(value)
+
+    return read
+
+
 #: The fields of the three actions that read a round: the session, and which round.
 _READ_FIELDS = (frozenset({"folder", "session", "round"}), frozenset[str]())
 
@@ -114,11 +225,52 @@ REQUEST_FIELDS: Mapping[str, tuple[frozenset[str], frozenset[str]]] = MappingPro
         "open-project": (frozenset({"folder"}), frozenset()),
         "save-session": (frozenset({"folder", "session"}), frozenset()),
         "check-mask": (frozenset({"mask"}), frozenset()),
-        "bank-answers": (frozenset({"folder", "banks"}), frozenset()),
-        "read-bank": (frozenset({"folder", "bank"}), frozenset()),
-        "save-bank": (frozenset({"folder", "bank", "text"}), frozenset()),
-        "command-line": (frozenset({"folder", "session"}), frozenset({"source_round"})),
-        "fill": (frozenset({"folder", "session"}), frozenset({"source_round"})),
+        "bank-answers": (
+            frozenset({"folder", "banks"}),
+            frozenset({"offset", "limit"}),
+        ),
+        "read-bank": (
+            frozenset({"folder", "bank"}),
+            frozenset({"offset", "expected_sha256"}),
+        ),
+        "save-bank": (
+            frozenset({"folder", "bank", "text"}),
+            frozenset({"chunk_id", "chunk_index", "done", "banks"}),
+        ),
+        "copy-bank": (frozenset({"folder", "bank"}), frozenset({"target"})),
+        "repair-bank": (frozenset({"folder", "bank", "mode"}), frozenset()),
+        "import-words": (
+            frozenset({"folder", "bank"}),
+            frozenset({"source_path", "words_text", "create", "banks"}),
+        ),
+        "read-report": (
+            frozenset({"folder"}),
+            frozenset({"round", "kind", "offset", "expected_sha256"}),
+        ),
+        "read-list": (
+            frozenset({"folder", "path"}),
+            frozenset({"offset", "expected_sha256"}),
+        ),
+        "save-list": (
+            frozenset({"folder", "path", "text"}),
+            frozenset({"create"}),
+        ),
+        "read-mask": (frozenset({"folder", "path"}), frozenset()),
+        "read-grid": (frozenset({"folder", "round"}), frozenset()),
+        "save-grid": (
+            frozenset({"folder", "round", "rows"}),
+            frozenset({"expected_sha256"}),
+        ),
+        "delete-round": (frozenset({"folder", "round"}), frozenset()),
+        "reset-session": (frozenset({"folder"}), frozenset()),
+        "command-line": (
+            frozenset({"folder", "session"}),
+            frozenset({"source_round", "source_path", "mode", "round"}),
+        ),
+        "fill": (
+            frozenset({"folder", "session"}),
+            frozenset({"source_round", "source_path"}),
+        ),
         "gaps": _READ_FIELDS,
         "shade": _READ_FIELDS,
         "preview": _READ_FIELDS,
@@ -178,6 +330,20 @@ def parse_request(action: str, payload: bytes) -> Request:
         banks=_optional(body, "banks", _banks),
         bank=_optional(body, "bank", _bank),
         text=_optional(body, "text", _text),
+        offset=_optional(body, "offset", _non_negative_int("offset")),
+        limit=_optional(body, "limit", _positive_int("limit")),
+        expected_sha256=_optional(body, "expected_sha256", _expected_sha256),
+        chunk_id=_optional(body, "chunk_id", _chunk_id),
+        chunk_index=_optional(body, "chunk_index", _non_negative_int("chunk_index")),
+        done=_optional(body, "done", _bool_field("done")),
+        source_path=_optional(body, "source_path", _optional_text("source_path")),
+        words_text=_optional(body, "words_text", _words_text),
+        create=_optional(body, "create", _bool_field("create")),
         source_round=_source_round(body.get("source_round")),
         round_number=_optional(body, "round", _round),
+        target=_optional(body, "target", _optional_text("target")),
+        mode=_optional(body, "mode", _non_empty_text("mode")),
+        path=_optional(body, "path", _non_empty_text("path")),
+        rows=_optional(body, "rows", _rows),
+        kind=_optional(body, "kind", _non_empty_text("kind")),
     )

@@ -30,6 +30,7 @@ sys.path.insert(0, str(_HERE))
 sys.path[1:1] = [str(_HERE / "cw_app" / "src"), str(_PROJECT / "src")]
 
 import app  # noqa: E402 - beside this file; its import puts the kit on sys.path
+import cw_config  # noqa: E402 - the crossword's src/, inserted above
 import cw_grid  # noqa: E402 - the crossword's src/, inserted above
 import cw_island  # noqa: E402 - the crossword's src/, inserted above
 import cw_symmetry  # noqa: E402 - the crossword's src/, inserted above
@@ -53,6 +54,17 @@ _LIMITS = {
     "bank-answers": (30.0, False),
     "read-bank": (30.0, False),
     "save-bank": (30.0, False),
+    "copy-bank": (30.0, False),
+    "repair-bank": (30.0, False),
+    "import-words": (30.0, False),
+    "read-report": (30.0, False),
+    "read-list": (30.0, False),
+    "save-list": (30.0, False),
+    "read-mask": (30.0, False),
+    "read-grid": (30.0, False),
+    "save-grid": (60.0, False),
+    "delete-round": (30.0, False),
+    "reset-session": (30.0, False),
     "command-line": (30.0, False),
     "fill": (900.0, True),
     "gaps": (300.0, True),
@@ -349,6 +361,18 @@ class PageLimitsTest(unittest.TestCase):
         self.assertRegex(
             settings.read_text(encoding="utf-8"),
             r"(?m)^const MAX_TIME_BUDGET = FILL_TIMEOUT - TIME_BUDGET_MARGIN;$",
+        )
+
+    def test_max_cell(self) -> None:
+        """The settings panel's largest cell size is the crossword's."""
+        self.assertEqual(
+            _js_constant(_JS_DIR / "settings.js", "MAX_CELL"), cw_config.MAX_CELL
+        )
+
+    def test_min_run(self) -> None:
+        """The settings panel's minimum shade length matches the grid's minimum run."""
+        self.assertEqual(
+            _js_constant(_JS_DIR / "settings.js", "MIN_RUN"), cw_grid.MIN_RUN
         )
 
     def test_a_missing_constant_is_reported(self) -> None:

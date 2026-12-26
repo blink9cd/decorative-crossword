@@ -51,7 +51,9 @@ const TEXT_FIELDS = new Set(["INPUT", "SELECT", "TEXTAREA"]);
  * @typedef {import("./pins.js").Pin} Pin
  * @typedef {{grid: HTMLElement, rows: HTMLInputElement,
  *   cols: HTMLInputElement, undo: HTMLButtonElement,
- *   redo: HTMLButtonElement, hint: HTMLElement, errors: HTMLElement}} MaskElements
+ *   redo: HTMLButtonElement, clear?: HTMLButtonElement,
+ *   importMask?: HTMLButtonElement, hint: HTMLElement,
+ *   errors: HTMLElement}} MaskElements
  * @typedef {{line: number | null, reason: string}} MaskProblem
  */
 
@@ -130,8 +132,9 @@ function widestRow(mask) {
  * @param {Document} doc
  * @param {MaskElements} els
  * @param {(mask: string[]) => void} onChange
+ * @param {{onImport?: () => void}} [options]
  */
-export function mountMaskEditor(doc, els, onChange) {
+export function mountMaskEditor(doc, els, onChange, options = {}) {
   // The limit lives in mask.js alone, never restated in the markup.
   els.rows.max = String(MAX_SIDE);
   els.cols.max = String(MAX_SIDE);
@@ -172,6 +175,9 @@ export function mountMaskEditor(doc, els, onChange) {
     }
     els.undo.disabled = !history.canUndo();
     els.redo.disabled = !history.canRedo();
+    if (els.clear !== undefined) {
+      els.clear.disabled = mask.length === 0;
+    }
   }
 
   /**
@@ -364,6 +370,12 @@ export function mountMaskEditor(doc, els, onChange) {
   }
   els.undo.addEventListener("click", () => step("undo"));
   els.redo.addEventListener("click", () => step("redo"));
+  els.clear?.addEventListener("click", () => {
+    if (mask.length > 0) {
+      edit([]);
+    }
+  });
+  els.importMask?.addEventListener("click", () => options.onImport?.());
 
   return {
     /** Show a loaded mask, with a fresh undo history. @param {readonly string[]} next */
@@ -377,6 +389,16 @@ export function mountMaskEditor(doc, els, onChange) {
       focus = [0, 0];
       mask = [...next];
       build();
+    },
+    /** Replace the mask as an undoable edit (used by Import mask). @param {readonly string[]} next */
+    importMask(next) {
+      picker = null;
+      els.grid.classList.remove("picking");
+      edit([...next]);
+    },
+    /** Whether a drawable mask grid is currently shown. */
+    hasGrid() {
+      return undrawable === null && mask.length > 0;
     },
     /** Put each placed pin's letters on its cells. @param {readonly Pin[]} pins */
     setPins(pins) {

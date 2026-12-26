@@ -12,9 +12,12 @@ import { roundLabel, stepRound } from "./rounds.js";
 /**
  * @typedef {{back: HTMLButtonElement, forward: HTMLButtonElement,
  *   label: HTMLElement, show: HTMLButtonElement,
- *   exportSvg: HTMLButtonElement}} RoundElements
+ *   exportSvg: HTMLButtonElement, exportJson?: HTMLButtonElement,
+ *   reveal?: HTMLButtonElement, editGrid?: HTMLButtonElement,
+ *   del?: HTMLButtonElement}} RoundElements
  * @typedef {{onPick: (round: number) => void, onShow: () => void,
- *   onExport: () => void}} RoundHandlers
+ *   onExport: () => void, onExportJson?: () => void, onReveal?: () => void,
+ *   onEditGrid?: () => void, onDelete?: () => void}} RoundHandlers
  */
 
 /**
@@ -45,6 +48,7 @@ export function mountRounds(_doc, els, handlers) {
   let rounds = [];
   let current = 0;
   let busy = false;
+  let hasSvg = true;
 
   function render() {
     const index = rounds.indexOf(current);
@@ -53,7 +57,12 @@ export function mountRounds(_doc, els, handlers) {
     els.back.disabled = busy || none || index === 0;
     els.forward.disabled = busy || none || index === rounds.length - 1;
     els.show.disabled = busy || index < 0;
-    els.exportSvg.disabled = busy || index < 0;
+    els.exportSvg.disabled = busy || index < 0 || !hasSvg;
+    for (const btn of [els.exportJson, els.reveal, els.editGrid, els.del]) {
+      if (btn !== undefined) {
+        btn.disabled = busy || index < 0;
+      }
+    }
     els.label.textContent = roundsLabel(rounds, current);
   }
 
@@ -65,12 +74,21 @@ export function mountRounds(_doc, els, handlers) {
   );
   els.show.addEventListener("click", () => handlers.onShow());
   els.exportSvg.addEventListener("click", () => handlers.onExport());
+  els.exportJson?.addEventListener("click", () => handlers.onExportJson?.());
+  els.reveal?.addEventListener("click", () => handlers.onReveal?.());
+  els.editGrid?.addEventListener("click", () => handlers.onEditGrid?.());
+  els.del?.addEventListener("click", () => handlers.onDelete?.());
 
   return {
     /** Show the project's rounds and the current one. @param {readonly number[]} next @param {number} round */
     show(next, round) {
       rounds = [...next];
       current = round;
+      render();
+    },
+    /** Enable or disable Export SVG to match the active view. @param {boolean} enabled */
+    setExportSvgEnabled(enabled) {
+      hasSvg = enabled;
       render();
     },
     /** Turn every control off while a run is live. @param {boolean} live */

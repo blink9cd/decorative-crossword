@@ -2,6 +2,19 @@
 
 Notable changes to this project, newest first.
 
+## 0.3.0 - 2026-12-26
+
+### Added
+
+- `app`: expanded macOS app GUI/CLI parity, including full-report viewing, word-bank import,
+  chunked atomic saves, session reset backups, and SVG/grid JSON export.
+- Public README screenshot of the macOS app.
+
+### Changed
+
+- Hardened `WKWebView` CSP, `PageSchemeHandler`, `SaveCopy`, and `ProcessCommandRunner`, and
+  aligned the standalone Python 3.12 / Swift test suites.
+
 ## 0.2.0 - 2026-12-17
 
 ### Added
@@ -15,8 +28,33 @@ Notable changes to this project, newest first.
   needed when regenerating the icon). It writes only inside the project folder you open, lets
   you edit `.json` word banks stored inside that folder in place (with Save/Revert, schema
   validation, and atomic writes) while keeping external/shared banks read-only, and makes no
-  product but the SVG. The README's
-  "Mac app (optional)" section has the details.
+  product but the SVG. The README's "Mac app (optional)" section has the details.
+- In-app bank and project-file editing in `app/`:
+  - Paginated `bank-answers` (returning clues, ratings, and truncation warnings) and chunked
+    `read-bank` / staged append-only `save-bank` I/O (`.bank-save-<id>.tmp` metadata and
+    `.bank-save-<id>.data.tmp` data staging, swept after an hour) supporting project-local
+    banks up to 32 MiB within the shell's 1 MiB stdout and 4 MiB request limits.
+  - `import-words` to create or merge project-local `.json` banks from plain-text word lists
+    (files on disk or pasted text), validating entries against bank spelling rules and
+    preserving existing themes, clues, and ratings.
+  - Cross-bank theme merging during `save-bank` and `import-words` validation (refusing
+    conflicting definitions while skipping broken peer banks).
+  - **Copy into project** (`copy-bank`) to make editable project-local copies of external
+    `.json` banks, confirmed UTF-8/BOM repair (`repair-bank`) for project-local banks, and
+    companion plain-text list editing/creation (`read-list` and `save-list` for `.txt`,
+    `.lst`, `.dict`, `.words`, and `.csv`).
+- Mask, report, grid, and project-lifecycle parity in `app/`:
+  - **Clear mask** and **Import mask** (`read-mask`), removing `shape.txt` on unmasked save
+    and skipping `shape.txt` with a warning on `gaps` when mask dimensions differ from the
+    round.
+  - Chunked full-report viewing (`read-report`) and `.reports/` persistence for `gaps`,
+    `shade`, and `preview` reports and SVGs, plus plain-language suggested fixes on
+    non-conforming fills.
+  - Round source-grid editor (`read-grid` and `save-grid`) highlighting stray letters and
+    publishing edits as a new round, optional external `--source` grid selection for `fill`,
+    active **Export SVG** (Preview, Gaps, or Shade) and **Export grid JSON**, **Delete round**,
+    unmasked `grid_source.json`-only folder adoption, and **Reset session** (`reset-session`)
+    with `session.json.bak` backups for malformed `session.json`.
 - The libraries the app is built with, each in its own folder at the repository root with
   its own tests: `page_app_kit` (the app kit and its Swift package), `menubar_kit` (the
   Swift process runner it uses), `signed_app`, `swift_gate`, and the smaller libraries

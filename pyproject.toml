@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "decorative-crossword"
-version = "0.2.0"
+version = "0.3.0"
 description = "Offline crossword grid generator: fills a grid from a word bank"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -104,6 +104,7 @@ mypy_path = [
   # menubar_kit's front module, the src/ it puts on sys.path, and its tests/.
   "$MYPY_CONFIG_FILE_DIR/menubar_kit",
   "$MYPY_CONFIG_FILE_DIR/menubar_kit/src",
+  "$MYPY_CONFIG_FILE_DIR/status_report",
   "$MYPY_CONFIG_FILE_DIR/menubar_kit/tests",
   # The loopback server the page's browser suites serve the staged page through.
   "$MYPY_CONFIG_FILE_DIR/loopback_site",

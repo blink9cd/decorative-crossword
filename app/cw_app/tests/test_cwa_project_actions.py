@@ -1,4 +1,8 @@
-"""Grouped suite: the six non-bank-editing project actions, each called with a parsed request.
+"""Grouped suite: the six core project actions, each called with a parsed request.
+
+Covers `new-project`, `open-project`, `save-session`, `check-mask`,
+`bank-answers`, and `command-line`; the 13 re-exported bank, file, and grid
+actions are tested in sibling suites beside this file.
 
 Entry point assumptions: run by the parent aggregator's `load_tests` hook; the
 fixtures import puts every module on `sys.path`, so the file also runs alone.
@@ -235,6 +239,87 @@ class TestBankAnswers(fx.FolderCase):
         self.assertIn("no.json", error)
         self.assertEqual(answer.result["answers"], [])
 
+    def test_paginates_answers_with_offset_limit_and_total_count(self) -> None:
+        folder = self.project()
+        entries = [
+            {"answer": f"WORD{chr(65 + i // 26)}{chr(65 + i % 26)}"} for i in range(30)
+        ]
+        (folder / "many.json").write_text(
+            json.dumps({"themes": {}, "entries": entries}),
+            encoding="utf-8",
+            newline="\n",
+        )
+        page1 = actions.bank_answers(
+            _request(
+                "bank-answers", folder=folder, banks=["many.json"], offset=0, limit=12
+            )
+        )
+        self.assertEqual(page1.exit, 0)
+        self.assertEqual(len(_listed(page1, "answers")), 12)
+        self.assertEqual(page1.result["offset"], 0)
+        self.assertEqual(page1.result["total_answers"], 30)
+        self.assertEqual(page1.result["next_offset"], 12)
+        self.assertTrue(page1.result["has_more"])
+
+        page3 = actions.bank_answers(
+            _request(
+                "bank-answers", folder=folder, banks=["many.json"], offset=24, limit=12
+            )
+        )
+        self.assertEqual(len(_listed(page3, "answers")), 6)
+        self.assertEqual(page3.result["next_offset"], 30)
+        self.assertFalse(page3.result["has_more"])
+
+        with self.assertRaisesRegex(cwa_errors.RequestError, "past the end"):
+            actions.bank_answers(
+                _request("bank-answers", folder=folder, banks=["many.json"], offset=31)
+            )
+
+    def test_large_bank_answers_reply_stays_within_max_reply_bytes(self) -> None:
+        folder = self.project()
+        # More answers than DEFAULT_BANK_ANSWERS_LIMIT, plus huge themes/written forms.
+        themes = {
+            f"t{i}": {"label": f"Theme {i}", "summary": "s" * 200} for i in range(500)
+        }
+        entries = [
+            {
+                "answer": f"ANS{chr(65 + (i // 676) % 26)}"
+                f"{chr(65 + (i // 26) % 26)}{chr(65 + i % 26)}",
+                "theme": "t0",
+            }
+            for i in range(500)
+        ]
+        (folder / "huge.json").write_text(
+            json.dumps({"themes": themes, "entries": entries}),
+            encoding="utf-8",
+            newline="\n",
+        )
+        answer = actions.bank_answers(
+            _request("bank-answers", folder=folder, banks=["huge.json"])
+        )
+        self.assertEqual(answer.exit, 0)
+        encoded = answer.render("bank-answers")
+        self.assertLessEqual(len(encoded) + 1, cwa_envelope.MAX_REPLY_BYTES)
+        self.assertEqual(answer.result["total_answers"], 500)
+        self.assertTrue(answer.result["has_more"])
+
+        # Tight themes and reply budgets force both theme capping and page halving.
+        with (
+            mock.patch.object(actions, "_THEMES_BUDGET", 400),
+            mock.patch.object(cwa_envelope, "MAX_REPLY_BYTES", 2000),
+        ):
+            tight = actions.bank_answers(
+                _request("bank-answers", folder=folder, banks=["huge.json"], limit=200)
+            )
+        self.assertEqual(tight.exit, 0)
+        self.assertLessEqual(len(tight.render("bank-answers")) + 1, 2000)
+        self.assertLess(len(_listed(tight, "answers")), 200)
+        tight_themes = tight.result["themes"]
+        assert isinstance(tight_themes, dict)
+        self.assertLess(len(tight_themes), 500)
+        self.assertTrue(any("themes" in w and "truncated" in w for w in tight.warnings))
+        self.assertEqual(answer.warnings, ())
+
 
 class TestCommandLine(fx.FolderCase):
     """command-line answers the next round's fill argv, and a line a terminal runs."""
@@ -269,6 +354,57 @@ class TestCommandLine(fx.FolderCase):
         )
         self.assertEqual((answer.exit, answer.result), (2, {}))
         self.assertIn("mask line 2", answer.report)
+
+    def test_open_project_omits_oversized_adopted_mask_while_keeping_mask_errors(
+        self,
+    ) -> None:
+        folder = self.project()
+        (folder / "shape.txt").write_text(
+            ("." * 400 + "\n") * 3000, encoding="utf-8", newline="\n"
+        )
+        answer = actions.open_project(_request("open-project", folder=folder))
+        self.assertEqual(answer.exit, 0)
+        encoded = answer.render("open-project")
+        self.assertLessEqual(len(encoded) + 1, cwa_envelope.MAX_REPLY_BYTES)
+        session_out = answer.result["session"]
+        assert isinstance(session_out, dict)
+        self.assertEqual(session_out["mask"], [])
+        self.assertTrue(answer.result["mask_errors"])
+        self.assertTrue(any("mask" in w and "omitted" in w for w in answer.warnings))
+
+    def test_open_project_keeps_mask_omitted_warning_when_adoption_warnings_hit_cap(
+        self,
+    ) -> None:
+        folder = self.project()
+        (folder / "shape.txt").write_text(
+            ("." * 400 + "\n") * 3000, encoding="utf-8", newline="\n"
+        )
+        filled_warnings = tuple(
+            f"adopt warning {i}: " + ("w" * 1024) for i in range(80)
+        )
+        real_adopt = actions.cwa_adopt.adopt
+
+        def noisy_adopt(
+            project: Path, session: cwa_schema.Session
+        ) -> actions.cwa_adopt.Adoption:
+            adopted = real_adopt(project, session)
+            return actions.cwa_adopt.Adoption(
+                session=adopted.session,
+                report=adopted.report,
+                warnings=filled_warnings,
+            )
+
+        with mock.patch.object(actions.cwa_adopt, "adopt", side_effect=noisy_adopt):
+            answer = actions.open_project(_request("open-project", folder=folder))
+        self.assertEqual(answer.exit, 0)
+        self.assertTrue(any("mask" in w and "omitted" in w for w in answer.warnings))
+
+    def test_bank_answers_validates_project_folder(self) -> None:
+        missing = self.root / "no-such-project"
+        with self.assertRaisesRegex(cwa_errors.RequestError, "no folder"):
+            actions.bank_answers(
+                _request("bank-answers", folder=missing, banks=["b.json"])
+            )
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

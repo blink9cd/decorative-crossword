@@ -15,12 +15,13 @@
 // shell's own actions (`NATIVE_ACTIONS`) skip it, so Stop's `cancel` reaches
 // the shell during a run. The run panels (settings, runs, rounds, results)
 // are `app_runs.js`'s, mounted here against the same state and bridge.
+import { mountBankWorkflow } from "./app_banks.js";
 import { mountRunPanels } from "./app_runs.js";
 import { BridgeError, createBridge } from "./bridge.js";
 import { debounce } from "./debounce.js";
-import { folderName, isInsideProject, projectRelative } from "./paths.js";
+import { folderName } from "./paths.js";
 import { serial } from "./serial.js";
-import { mountBanks } from "./ui_banks.js";
+import { mountConfirmDialog } from "./ui_confirm.js";
 import { mountMaskEditor } from "./ui_mask.js";
 import { mountPins } from "./ui_pins.js";
 
@@ -40,9 +41,6 @@ export const NATIVE_ACTIONS = Object.freeze([
   "open-recent",
   "cancel",
 ]);
-
-/** The bank files the native chooser offers. */
-const BANK_EXTENSIONS = Object.freeze(["json"]);
 
 const NO_BRIDGE =
   "This page runs inside the Decorative Crossword app, which was not found.";
@@ -85,22 +83,10 @@ function findElements(doc) {
       cols: byId("mask-cols"),
       undo: byId("mask-undo"),
       redo: byId("mask-redo"),
+      clear: byId("mask-clear"),
+      importMask: byId("mask-import"),
       hint: byId("mask-hint"),
       errors: byId("mask-errors"),
-    },
-    banks: {
-      list: byId("bank-list"),
-      add: byId("bank-add"),
-      errors: byId("bank-errors"),
-      themes: byId("theme-list"),
-      answers: byId("answer-list"),
-      editor: byId("bank-editor"),
-      editorLabel: byId("bank-editor-label"),
-      editorText: byId("bank-editor-text"),
-      editorError: byId("bank-editor-error"),
-      save: byId("bank-save"),
-      revert: byId("bank-revert"),
-      close: byId("bank-close"),
     },
     pins: {
       answer: byId("pin-answer"),
@@ -108,8 +94,17 @@ function findElements(doc) {
       dir: byId("pin-dir"),
       place: byId("pin-place"),
       bare: byId("pin-bare"),
+      row: byId("pin-row"),
+      col: byId("pin-col"),
+      placeCoords: byId("pin-place-coords"),
       message: byId("pin-message"),
       list: byId("pin-list"),
+    },
+    confirm: {
+      overlay: byId("confirm-dialog"),
+      message: byId("confirm-message"),
+      cancel: byId("confirm-cancel"),
+      accept: byId("confirm-accept"),
     },
   };
 }
@@ -209,111 +204,56 @@ export function startApp(doc, win, options = {}) {
     saver.schedule();
   }
 
-  async function lookUpBanks() {
-    const chosen = /** @type {Session} */ (state.session).banks;
-    if (chosen.length === 0) {
-      banks.showContents({});
-      pins.setAnswers([]);
+  async function importMaskFile() {
+    if (state.folder === null) {
       return;
     }
     const epoch = projectEpoch;
-    const reply = await ask("bank-answers", {
-      folder: state.folder,
-      banks: chosen,
-    });
-    if (reply !== null && epoch === projectEpoch) {
-      banks.showContents(reply.result);
-      pins.setAnswers(reply.result.answers ?? []);
+    const chosen = await ask("choose-file", { extensions: ["txt"] });
+    if (chosen === null || chosen.path === null || epoch !== projectEpoch) {
+      return;
     }
-  }
-
-  const mask = mountMaskEditor(doc, els.mask, (next) =>
-    commit({ mask: [...next] }),
-  );
-  const pins = mountPins(doc, els.pins, {
-    armPick: (chosen) => mask.armPick(chosen),
-    onChange: (next) => {
-      mask.setPins(next);
-      commit({ pins: next });
-    },
-  });
-  const banks = mountBanks(doc, els.banks, {
-    canEdit: (path) =>
-      isInsideProject(/** @type {string} */ (state.folder), path),
-    onAdd: addBank,
-    onChange: (next) => {
-      banks.showBanks(next);
-      commit({ banks: next });
-      lookUpBanks();
-    },
-    onEdit: editBank,
-    onSave: saveBank,
-  });
-
-  // Bumped whenever a bank edit read is requested so superseded reads drop cleanly.
-  let editRequest = 0;
-
-  /** Load a project-local bank into the inline editor. @param {string} path */
-  async function editBank(path) {
-    const epoch = projectEpoch;
-    editRequest += 1;
-    const request = editRequest;
-    const reply = await ask("read-bank", { folder: state.folder, bank: path });
-    if (reply === null || epoch !== projectEpoch || request !== editRequest) {
+    const reply = await ask("read-mask", {
+      folder: state.folder,
+      path: chosen.path,
+    });
+    if (reply === null || epoch !== projectEpoch) {
       return;
     }
     if (reply.exit !== 0) {
       say(reply.report.trim());
       return;
     }
-    if (!(/** @type {Session} */ (state.session).banks.includes(path))) {
-      return;
-    }
-    banks.openEditor(path, reply.result.text);
+    mask.importMask(reply.result.rows);
+    mask.setErrors(reply.result.mask_errors ?? []);
+    say(`Imported mask from ${folderName(chosen.path)}.`);
   }
 
-  /** Save `text` to a project-local bank and refresh answers on success. @param {string} path @param {string} text */
-  async function saveBank(path, text) {
-    const epoch = projectEpoch;
-    const reply = await ask("save-bank", {
-      folder: state.folder,
-      bank: path,
-      text,
-    });
-    if (reply === null || epoch !== projectEpoch) {
-      return;
-    }
-    if (reply.exit !== 0) {
-      banks.showEditError(path, text, reply.report.trim());
-      return;
-    }
-    banks.markSaved(path, text);
-    say(`Saved ${path}.`);
-    await lookUpBanks();
-  }
-
-  async function addBank() {
-    // The file panel stays open while the operator may switch projects; a
-    // bank chosen for one project must not land in the next.
-    const epoch = projectEpoch;
-    const chosen = await ask("choose-file", { extensions: BANK_EXTENSIONS });
-    if (
-      chosen === null ||
-      chosen.path === null ||
-      state.folder === null ||
-      epoch !== projectEpoch
-    ) {
-      return;
-    }
-    // A project is open, so its session is loaded.
-    const next = [
-      .../** @type {Session} */ (state.session).banks,
-      projectRelative(state.folder, chosen.path),
-    ];
-    banks.showBanks(next);
-    commit({ banks: next });
-    await lookUpBanks();
-  }
+  const mask = mountMaskEditor(
+    doc,
+    els.mask,
+    (next) => commit({ mask: [...next] }),
+    { onImport: importMaskFile },
+  );
+  const pins = mountPins(doc, els.pins, {
+    armPick: (chosen) => mask.armPick(chosen),
+    hasGrid: () => mask.hasGrid(),
+    onChange: (next) => {
+      mask.setPins(next);
+      commit({ pins: next });
+    },
+  });
+  const confirmDialog = mountConfirmDialog(doc, els.confirm);
+  const banks = mountBankWorkflow(doc, {
+    state,
+    ask,
+    commit,
+    say,
+    epoch: () => projectEpoch,
+    setPinAnswers: (answers, truncated) => pins.setAnswers(answers, truncated),
+    confirmDiscard: (message, acceptLabel) =>
+      confirmDialog.ask(message, acceptLabel),
+  });
 
   const panels = mountRunPanels(doc, {
     state,
@@ -324,6 +264,7 @@ export function startApp(doc, win, options = {}) {
     epoch: () => projectEpoch,
     mask,
     pinMessage: els.pins.message,
+    confirm: (message, acceptLabel) => confirmDialog.ask(message, acceptLabel),
     clock: options.clock,
     clipboard: options.clipboard ?? {
       navigator: win.navigator,
@@ -348,17 +289,21 @@ export function startApp(doc, win, options = {}) {
     mask.setPins(result.session.pins);
     mask.setErrors(result.mask_errors ?? []);
     pins.setPins(result.session.pins);
-    banks.closeEditor();
-    banks.showBanks(result.session.banks);
+    banks.showProject(result.session.banks);
     panels.showProject();
-    lookUpBanks();
   }
 
   /** Ask for a folder, then run `action` on it; "new-project" or "open-project". */
   async function chooseProject(action) {
+    if (confirmDialog.isOpen()) {
+      return;
+    }
     saver.flush();
     const chosen = await ask("choose-folder", {});
     if (chosen === null || chosen.path === null) {
+      return;
+    }
+    if (!(await banks.confirmLeave())) {
       return;
     }
     // A run belongs to the project it was started in: leaving that project
@@ -379,6 +324,40 @@ export function startApp(doc, win, options = {}) {
       return;
     }
     if (reply.exit !== 0) {
+      if (
+        action === "open-project" &&
+        reply.result?.session_malformed === true
+      ) {
+        const epoch = projectEpoch;
+        const confirmed = await confirmDialog.ask(
+          `${reply.report.trim()}\n\nBack up session.json and reset it to defaults?`,
+          "Reset session",
+        );
+        if (epoch !== projectEpoch) {
+          return;
+        }
+        if (!confirmed) {
+          say(reply.report.trim());
+          return;
+        }
+        const resetReply = await ask("reset-session", { folder });
+        if (resetReply === null || epoch !== projectEpoch) {
+          return;
+        }
+        if (resetReply.exit !== 0) {
+          say(resetReply.report.trim());
+          return;
+        }
+        showProject(folder, resetReply.result);
+        ask("open-recent", { path: folder });
+        say(
+          `Reset session for ${folderName(folder)}` +
+            (resetReply.result.backup
+              ? ` (backup: ${resetReply.result.backup}).`
+              : "."),
+        );
+        return;
+      }
       say(reply.report.trim());
       return;
     }
@@ -396,7 +375,10 @@ export function startApp(doc, win, options = {}) {
     say([`${verb} ${folderName(folder)}.`, ...reply.warnings].join(" "));
   }
 
-  function closeProject() {
+  async function closeProject() {
+    if (!(await banks.confirmLeave())) {
+      return;
+    }
     saver.flush();
     panels.runs.stop();
     projectEpoch += 1;
@@ -410,9 +392,7 @@ export function startApp(doc, win, options = {}) {
     mask.setErrors([]);
     pins.setPins([]);
     pins.setAnswers([]);
-    banks.closeEditor();
-    banks.showBanks([]);
-    banks.showContents({});
+    banks.closeProject();
     panels.showProject();
   }
 
@@ -420,12 +400,28 @@ export function startApp(doc, win, options = {}) {
   const MENU = {
     new: () => chooseProject("new-project"),
     open: () => chooseProject("open-project"),
-    close: () => closeProject(),
-    "export-svg": () => panels.exportSvg(),
-    "open-recent": (message) => {
+    close: () => {
+      if (confirmDialog.isOpen()) {
+        return;
+      }
+      closeProject();
+    },
+    "export-svg": () => {
+      if (confirmDialog.isOpen()) {
+        return;
+      }
+      panels.exportSvg();
+    },
+    "open-recent": async (message) => {
+      if (confirmDialog.isOpen()) {
+        return;
+      }
+      if (!(await banks.confirmLeave())) {
+        return;
+      }
       saver.flush();
       panels.runs.stop();
-      openFolder("open-project", String(message.path));
+      await openFolder("open-project", String(message.path));
     },
   };
 
@@ -443,6 +439,9 @@ export function startApp(doc, win, options = {}) {
     chooseProject("open-project"),
   );
   doc.addEventListener("keydown", (event) => {
+    if (confirmDialog.isOpen()) {
+      return;
+    }
     if (event.key === "Escape" && pins.cancelPlacement()) {
       mask.cancelPick();
     } else {

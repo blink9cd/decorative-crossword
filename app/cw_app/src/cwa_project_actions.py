@@ -1,34 +1,52 @@
-"""cwa_project_actions: the eight actions that manage a project rather than run the crossword.
+"""cwa_project_actions: the six core project actions, plus 13 re-exported siblings.
 
-`new-project`, `open-project`, `save-session`, `check-mask`, `bank-answers`,
-`read-bank`, `save-bank`, and `command-line`. Each takes a parsed `Request` and
-returns an `Answer`; exit 0 is answered, exit 2 a refusal with its reason as the
-report, as the crossword's own refusals are. A `RequestError` a handler raises
-(a folder that is gone, a path that escapes it) is answered the same way by the
-dispatcher.
+Defines `new-project`, `open-project`, `save-session`, `check-mask`,
+`bank-answers`, and `command-line`, and re-exports the bank, file, and grid
+actions (`read-bank`, `save-bank`, `import-words`, `copy-bank`, `repair-bank`,
+`read-report`, `read-list`, `save-list`, `read-mask`, `read-grid`, `save-grid`,
+`delete-round`, and `reset-session`) so callers share one surface. Each takes
+a parsed `Request` and returns an `Answer`; exit 0 is answered, exit 2 a
+refusal with its reason as the report, as the crossword's own refusals are. A
+`RequestError` a handler raises (a folder that is gone, a path that escapes it)
+is answered the same way by the dispatcher.
 """
 
 from __future__ import annotations
 
-import os
 import shlex
 from collections.abc import Sequence
-from pathlib import Path
+from dataclasses import replace
 from typing import TypeVar
 
 import cw_bank
 import cw_bank_merge
-import cw_emit
-import cw_input
-import cw_json
 import cwa_adopt
 import cwa_argv
+import cwa_bank_actions
+import cwa_bank_extras
 import cwa_envelope
 import cwa_errors
+import cwa_file_actions
+import cwa_grid_actions
 import cwa_paths
 import cwa_request
 import cwa_schema
 import cwa_session
+
+#: Re-exported actions so callers and tests have one project-action surface.
+read_bank = cwa_bank_actions.read_bank
+save_bank = cwa_bank_actions.save_bank
+import_words = cwa_bank_actions.import_words
+copy_bank = cwa_bank_extras.copy_bank
+repair_bank = cwa_bank_extras.repair_bank
+read_report = cwa_file_actions.read_report
+read_list = cwa_file_actions.read_list
+save_list = cwa_file_actions.save_list
+read_mask = cwa_file_actions.read_mask
+read_grid = cwa_grid_actions.read_grid
+save_grid = cwa_grid_actions.save_grid
+delete_round = cwa_grid_actions.delete_round
+reset_session = cwa_grid_actions.reset_session
 
 #: Exit codes, as the crossword uses them.
 EXIT_OK = 0
@@ -124,7 +142,16 @@ def open_project(request: cwa_request.Request) -> Answer:
     """
     folder = cwa_paths.project_folder(required(request.folder, "folder"))
     adopted = cwa_session.is_adopted(folder)
-    session = cwa_session.load_session(folder)
+    try:
+        session = cwa_session.load_session(folder)
+    except cwa_errors.RequestError as exc:
+        if not adopted:
+            return Answer(
+                exit=EXIT_REFUSED,
+                report=f"{cwa_envelope.bounded_reason(str(exc))}\n",
+                result={"session_malformed": True},
+            )
+        raise
     imported: str = ""
     warnings: tuple[str, ...] = ()
     if adopted:
@@ -135,6 +162,16 @@ def open_project(request: cwa_request.Request) -> Answer:
             adoption.warnings,
         )
     verb = "adopted" if adopted else "opened"
+    mask_errors = _mask_errors(cwa_session.mask_problems(session.mask))
+    if cwa_envelope.encoded_size(session.mask) > cwa_envelope.MASK_BUDGET:
+        session = replace(session, mask=())
+        warnings = cwa_envelope.bounded_warnings(
+            (
+                "the oversized mask was omitted from the reply; "
+                "fix shape.txt or draw a new mask",
+                *warnings,
+            )
+        )
     return Answer(
         exit=EXIT_OK,
         report=f"{verb} the project {folder}\n{imported}",
@@ -145,7 +182,7 @@ def open_project(request: cwa_request.Request) -> Answer:
             "adopted": adopted,
             # A mask the editor cannot use (too big, ragged) is listed, never
             # refused: the folder opens so the operator can fix it.
-            "mask_errors": _mask_errors(cwa_session.mask_problems(session.mask)),
+            "mask_errors": mask_errors,
         },
     )
 
@@ -173,190 +210,176 @@ def check_mask(request: cwa_request.Request) -> Answer:
     )
 
 
-def _bank_result(bank: cw_bank.Bank) -> dict[str, object]:
-    """A merged bank's answers and themes, for the pin picker."""
-    return {
-        "answers": [
-            {"answer": entry.answer, "theme": entry.theme, "written": entry.written}
-            for entry in bank.entries
-        ],
-        "themes": {
-            key: {"label": info.label, "summary": info.summary}
-            for key, info in bank.themes.items()
-        },
-        "bank_errors": [],
-    }
+#: Default and maximum page sizes for `bank-answers`, keeping replies well under
+#: `MAX_REPLY_BYTES` and keeping the browser DOM responsive on huge banks.
+DEFAULT_BANK_ANSWERS_LIMIT = 200
+MAX_BANK_ANSWERS_LIMIT = 1000
+
+#: Encoded byte budget for theme metadata inside a `bank-answers` reply.
+_THEMES_BUDGET = 256 * 1024
+
+
+def _bounded_themes(bank: cw_bank.Bank) -> tuple[dict[str, dict[str, str]], bool]:
+    """Merged bank's themes within `_THEMES_BUDGET` encoded bytes, and whether cut."""
+    themes: dict[str, dict[str, str]] = {}
+    used = 2
+    for key, info in bank.themes.items():
+        record = {"label": info.label, "summary": info.summary}
+        used += cwa_envelope.encoded_size(key) + cwa_envelope.encoded_size(record) + 4
+        if used > _THEMES_BUDGET:
+            return themes, True
+        themes[key] = record
+    return themes, False
+
+
+def _bounded_bank_answers(
+    bank: cw_bank.Bank, path_count: int, offset: int, limit: int
+) -> Answer:
+    """Build one `bank-answers` page from `offset`, guaranteed within `MAX_REPLY_BYTES`."""
+    total = len(bank.entries)
+    themes, themes_cut = _bounded_themes(bank)
+    warnings: tuple[str, ...] = (
+        ("themes were truncated to fit the app's reply",) if themes_cut else ()
+    )
+    report = (
+        f"{total} answer{'' if total == 1 else 's'} in "
+        f"{path_count} bank{'' if path_count == 1 else 's'}\n"
+    )
+    take = min(limit, total - offset)
+    while True:
+        end = offset + take
+        answer = Answer(
+            exit=EXIT_OK,
+            report=report,
+            warnings=warnings,
+            result={
+                "answers": [
+                    {
+                        "answer": entry.answer,
+                        "theme": entry.theme,
+                        "written": entry.written,
+                        "clue": entry.clue,
+                        "rating": entry.rating,
+                    }
+                    for entry in bank.entries[offset:end]
+                ],
+                "themes": themes,
+                "bank_errors": [],
+                "offset": offset,
+                "total_answers": total,
+                "next_offset": end,
+                "has_more": end < total,
+            },
+        )
+        try:
+            answer.render("bank-answers")
+        except cwa_envelope.ReplyTooLargeError as exc:
+            if take <= 1:  # pragma: no cover - single answer + bounded themes << 1 MiB
+                raise cwa_errors.RequestError(str(exc)) from exc
+            take = max(1, take // 2)
+        else:
+            return answer
 
 
 def bank_answers(request: cwa_request.Request) -> Answer:
-    """Every answer and theme of the chosen banks, merged as `fill` merges them."""
-    folder = required(request.folder, "folder")
+    """Paginated answers and themes of the chosen banks, merged as `fill` merges them."""
+    folder = cwa_paths.project_folder(required(request.folder, "folder"))
     paths = [
         cwa_paths.read_path(folder, bank) for bank in required(request.banks, "banks")
     ]
     try:
         merged = cw_bank_merge.load_banks(paths)
     except cw_bank.BankError as exc:
+        reason = cwa_envelope.bounded_reason(str(exc))
         return Answer(
             exit=EXIT_REFUSED,
-            report=f"{exc}\n",
-            result={"answers": [], "themes": {}, "bank_errors": [str(exc)]},
+            report=f"{reason}\n",
+            result={
+                "answers": [],
+                "themes": {},
+                "bank_errors": [reason],
+                "offset": 0,
+                "total_answers": 0,
+                "next_offset": 0,
+                "has_more": False,
+            },
         )
-    return Answer(
-        exit=EXIT_OK,
-        report=(
-            f"{len(merged.bank.entries)} "
-            f"answer{'' if len(merged.bank.entries) == 1 else 's'} in "
-            f"{len(paths)} bank{'' if len(paths) == 1 else 's'}\n"
-        ),
-        result=_bank_result(merged.bank),
-    )
-
-
-#: Project-root files owned by the app or CLI rather than a word bank (casefolded
-#: so Unicode-folding filesystems such as macOS APFS, where U+017F folds to s,
-#: cannot bypass the check).
-_RESERVED_NAMES = (
-    cwa_session.SESSION_FILE,
-    cwa_session.SHAPE_FILE,
-    cwa_argv.GRID_FILE,
-)
-_RESERVED_PROJECT_FILES = frozenset(name.casefold() for name in _RESERVED_NAMES)
-_ROUNDS_DIR_FOLDED = cwa_session.ROUNDS_DIR.casefold()
-
-
-def _same_file(first: Path, second: Path) -> bool:
-    """Whether `first` and `second` name the same existing inode."""
-    try:
-        return os.path.samefile(first, second)
-    except OSError:
-        return False
-
-
-def _matches_reserved(folder: Path, resolved: Path) -> bool:
-    """Whether `resolved` or any ancestor inside `folder` shares a reserved inode."""
-    targets = tuple(
-        folder / name for name in (*_RESERVED_NAMES, cwa_session.ROUNDS_DIR)
-    )
-    parts = resolved.relative_to(folder).parts
-    candidates = tuple(folder.joinpath(*parts[:i]) for i in range(1, len(parts) + 1))
-    return any(
-        _same_file(candidate, target) for candidate in candidates for target in targets
-    )
-
-
-def _editable_bank_path(folder: Path, bank: str) -> Path:
-    """`bank` resolved inside `folder`, refusing roots, folders, and project files."""
-    try:
-        resolved = cwa_paths.inside(folder, Path(bank))
-    except cwa_errors.RequestError as exc:
-        if "resolves outside" in str(exc):
-            raise cwa_errors.RequestError(
-                f"{bank} resolves outside the project folder {folder}; "
-                "only banks inside it can be edited"
-            ) from exc
-        raise
-    if resolved == folder:
+    offset = 0 if request.offset is None else request.offset
+    total = len(merged.bank.entries)
+    if offset > total:
         raise cwa_errors.RequestError(
-            f"{bank} is the project folder itself, not a bank file"
+            f"offset {offset} is past the end of the merged bank ({total} answers)"
         )
-    relative = resolved.relative_to(folder)
-    if (
-        relative.parts[0].casefold() == _ROUNDS_DIR_FOLDED
-        or (
-            len(relative.parts) == 1
-            and relative.name.casefold() in _RESERVED_PROJECT_FILES
-        )
-        or _matches_reserved(folder, resolved)
-    ):
-        raise cwa_errors.RequestError(f"{bank} is a project file, not a word bank")
-    if resolved.suffix.lower() != ".json":
-        raise cwa_errors.RequestError(f"{bank} must be a .json bank file")
-    try:
-        is_directory = resolved.is_dir()
-    except OSError as exc:
-        raise cwa_errors.RequestError(f"could not inspect {bank}: {exc}") from exc
-    if is_directory:
-        raise cwa_errors.RequestError(f"{bank} is a folder, not a bank file")
-    return resolved
+    limit = (
+        DEFAULT_BANK_ANSWERS_LIMIT
+        if request.limit is None
+        else min(request.limit, MAX_BANK_ANSWERS_LIMIT)
+    )
+    return _bounded_bank_answers(merged.bank, len(paths), offset, limit)
 
 
-def read_bank(request: cwa_request.Request) -> Answer:
-    """Read a project-local word bank's raw UTF-8 text so the operator can edit it."""
-    folder = cwa_paths.project_folder(required(request.folder, "folder"))
-    bank = required(request.bank, "bank")
-    path = _editable_bank_path(folder, bank)
-    try:
-        size = path.stat().st_size
-    except OSError as exc:
-        raise cwa_errors.RequestError(f"could not read {bank}: {exc}") from exc
-    if size > cwa_envelope.MAX_REPLY_BYTES:
-        raise cwa_errors.RequestError(
-            f"{bank} is too large to open in the app editor "
-            f"({size} bytes exceeds the {cwa_envelope.MAX_REPLY_BYTES}-byte reply limit)"
-        )
-    try:
-        text = cw_input.read_input_text(path)
-    except (OSError, UnicodeDecodeError) as exc:
-        raise cwa_errors.RequestError(f"could not read {bank}: {exc}") from exc
-    answer = Answer(exit=EXIT_OK, report=f"read {bank}\n", result={"text": text})
-    # Count the trailing newline cw_app.py prints alongside the ASCII JSON envelope.
-    encoded_bytes = len(answer.render("read-bank")) + 1
-    if encoded_bytes > cwa_envelope.MAX_REPLY_BYTES:
-        raise cwa_errors.RequestError(
-            f"{bank} is too large to open in the app editor "
-            f"(its {encoded_bytes}-byte JSON reply exceeds the "
-            f"{cwa_envelope.MAX_REPLY_BYTES}-byte reply limit)"
-        )
-    return answer
-
-
-def save_bank(request: cwa_request.Request) -> Answer:
-    """Validate and atomically overwrite an existing project-local word bank."""
-    folder = cwa_paths.project_folder(required(request.folder, "folder"))
-    bank = required(request.bank, "bank")
-    text = required(request.text, "text")
-    path = _editable_bank_path(folder, bank)
-    if not path.is_file():
-        raise cwa_errors.RequestError(f"{bank} is not a bank file")
-    try:
-        payload = cw_json.loads(text)
-    except cw_json.RepeatedKeyError as exc:
-        return _refused(f"bank file {bank} {exc}")
-    except ValueError as exc:
-        return _refused(f"bank file {bank} is not valid JSON: {exc}")
-    try:
-        cw_bank.parse_bank(payload)
-    except cw_bank.BankError as exc:
-        return _refused(str(exc))
-    try:
-        cw_emit.write_atomically(path, text)
-    except cw_emit.EmitError as exc:
-        raise cwa_errors.RequestError(str(exc)) from exc
-    return Answer(exit=EXIT_OK, report=f"saved {bank}\n", result={})
+#: Re-exported for callers referencing `mask_agrees_with_round` here.
+mask_agrees_with_round = cwa_file_actions.mask_agrees_with_round
 
 
 def command_line(request: cwa_request.Request) -> Answer:
-    """The next round's `fill` argv, and a line that runs it from a terminal in the folder.
-
-    The text first makes the next round's folder, which `--out` and
-    `--preview` write into and the crossword refuses when it is missing, then
-    runs `cwa_argv.terminal_line`, so it runs as pasted from a terminal opened
-    in the project folder.
-    """
+    """The CLI argv and terminal line for `mode` (`fill`, `fill-again`, `gaps`, `shade`, `preview`)."""
     folder = cwa_paths.project_folder(required(request.folder, "folder"))
     session = required(request.session, "session")
-    refused = mask_refusal(session)
-    if refused is not None:
-        return refused
-    next_dir = cwa_session.round_dir(folder, cwa_session.next_round(folder))
-    argv = cwa_argv.fill_argv(
-        session,
-        folder,
-        source_round=request.source_round,
-        out=next_dir / cwa_argv.GRID_FILE,
-        preview=next_dir / cwa_argv.PREVIEW_FILE,
+    mode = "fill" if request.mode is None else request.mode
+    if mode in ("fill", "fill-again"):
+        refused = mask_refusal(session)
+        if refused is not None:
+            return refused
+        next_dir = cwa_session.round_dir(folder, cwa_session.next_round(folder))
+        argv = cwa_argv.fill_argv(
+            session,
+            folder,
+            source_round=request.source_round,
+            source_path=request.source_path,
+            out=next_dir / cwa_argv.GRID_FILE,
+            preview=next_dir / cwa_argv.PREVIEW_FILE,
+        )
+        shown_dir = cwa_paths.shown_path(folder, next_dir)
+        text = f"mkdir -p {shlex.quote(shown_dir)} && {cwa_argv.terminal_line(argv)}"
+        return Answer(
+            exit=EXIT_OK, report=f"{text}\n", result={"argv": argv, "text": text}
+        )
+    if mode not in ("gaps", "shade", "preview"):
+        raise cwa_errors.RequestError(
+            f"unknown command-line mode {mode!r}; expected fill, fill-again, gaps, shade, or preview"
+        )
+    round_number = required(request.round_number, "round")
+    round_dir = cwa_session.round_source(folder, round_number)
+    warnings: tuple[str, ...] = ()
+    if mode == "gaps":
+        refused = mask_refusal(session)
+        if refused is not None:
+            return refused
+        use_mask, warning = mask_agrees_with_round(folder, session, round_number)
+        warnings = (warning,) if warning is not None else ()
+        argv = cwa_argv.gaps_argv(
+            session,
+            folder,
+            round_number=round_number,
+            out=round_dir / "gaps.svg",
+            use_mask=use_mask,
+        )
+    elif mode == "shade":
+        argv = cwa_argv.shade_argv(
+            session, folder, round_number=round_number, out=round_dir / "shade.svg"
+        )
+    else:
+        argv = cwa_argv.preview_argv(
+            session,
+            folder,
+            round_number=round_number,
+            out=round_dir / cwa_argv.PREVIEW_FILE,
+        )
+    text = cwa_argv.terminal_line(argv)
+    return Answer(
+        exit=EXIT_OK,
+        report=f"{text}\n",
+        warnings=warnings,
+        result={"argv": argv, "text": text},
     )
-    shown_dir = cwa_paths.shown_path(folder, next_dir)
-    text = f"mkdir -p {shlex.quote(shown_dir)} && {cwa_argv.terminal_line(argv)}"
-    return Answer(exit=EXIT_OK, report=f"{text}\n", result={"argv": argv, "text": text})

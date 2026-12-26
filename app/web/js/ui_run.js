@@ -35,7 +35,8 @@ const SECONDS_PER_MINUTE = 60;
 /**
  * @typedef {{now: () => number, setInterval: (fn: () => void, ms: number) => any,
  *   clearInterval: (handle: any) => void}} Clock
- * @typedef {{folder: string, session: object, round: number, epoch: number}} RunContext
+ * @typedef {{folder: string, session: object, round: number, epoch: number,
+ *   sourcePath?: string | null}} RunContext
  * @typedef {{fill: HTMLButtonElement, fillAgain: HTMLButtonElement,
  *   gaps: HTMLButtonElement, shade: HTMLButtonElement, stop: HTMLButtonElement,
  *   elapsed: HTMLElement}} RunElements
@@ -66,10 +67,17 @@ export function formatElapsed(ms) {
  * @param {string} folder
  * @param {object} session
  * @param {number} round
+ * @param {string | null} [sourcePath]
  */
-export function runRequest(kind, folder, session, round) {
+export function runRequest(kind, folder, session, round, sourcePath = null) {
   if (kind === "fill") {
-    return { action: "fill", request: { folder, session } };
+    return {
+      action: "fill",
+      request:
+        sourcePath !== null
+          ? { folder, session, source_path: sourcePath }
+          : { folder, session },
+    };
   }
   if (kind === "fill-again") {
     return {
@@ -84,11 +92,29 @@ export function runRequest(kind, folder, session, round) {
 }
 
 /**
- * The first CLI option a refusal names ("--feature"), or null.
+ * The most actionable CLI option a refusal names ("--feature", "--mask", or a
+ * setting flag), skipping "--source" when another target is also named and
+ * recognizing known flag-less refusals.
  * @param {string} report
  */
 export function refusalOption(report) {
-  return /(?:^|\s)(--[a-z][a-z-]*)/.exec(report)?.[1] ?? null;
+  const matches = [...report.matchAll(/(?:^|\s)(--[a-z][a-z-]*)/g)].map(
+    (match) => match[1],
+  );
+  const nonSource = matches.find((flag) => flag !== "--source");
+  if (nonSource !== undefined) {
+    return nonSource;
+  }
+  if (/\bfeatured answer\b/i.test(report)) {
+    return "--feature";
+  }
+  if (/\bpreferred answer\b/i.test(report)) {
+    return "--prefer";
+  }
+  if (/^mask file\b/i.test(report.trim())) {
+    return "--mask";
+  }
+  return matches[0] ?? null;
 }
 
 /**
@@ -183,6 +209,7 @@ export function mountRuns(doc, els, deps) {
       context.folder,
       context.session,
       context.round,
+      context.sourcePath ?? null,
     );
     const made = {
       kind,

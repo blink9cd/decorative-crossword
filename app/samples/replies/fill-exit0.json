@@ -57,7 +57,11 @@
             ]
           ]
         }
-      ]
+      ],
+      "report_path": "rounds/001/report.txt",
+      "svg_path": "rounds/001/preview.svg",
+      "remedies": [],
+      "report_truncated": false
     }
   }
 }

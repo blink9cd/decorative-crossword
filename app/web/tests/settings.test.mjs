@@ -258,7 +258,7 @@ test("shade needs exactly one of a word and a word list", () => {
   assert.deepEqual(sectionProblems("shade", listed), []);
   const bad = { ...session.shade, min_length: 0 };
   assert.deepEqual(sectionProblems("shade", bad), [
-    { key: "min_length", message: "must be at least 1" },
+    { key: "min_length", message: "must be at least 2" },
   ]);
 });
 

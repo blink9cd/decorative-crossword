@@ -27,6 +27,20 @@ back, conforming or best-effort, obeys the rule in full.
 
 ## Install
 
+### Homebrew (macOS)
+
+Install the CLI formula on macOS, or on Apple Silicon (macOS 14+) install the signed and
+notarized desktop app (which also installs the backing CLI formula and requires no
+`--no-quarantine`):
+
+```bash
+brew tap blink9cd/tap
+brew install --formula blink9cd/tap/decorative-crossword
+brew install --cask blink9cd/tap/decorative-crossword
+```
+
+### From source
+
 Needs Python 3.12 or newer. Install into a virtual
 environment, because Homebrew and Debian Python refuse a
 system-wide `pip install`:

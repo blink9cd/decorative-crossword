@@ -398,3 +398,55 @@ test("a save the backend refuses says so in the status line", async () => {
     "The session was not saved: session fill.time_budget must be a number",
   );
 });
+
+test("deleteRound surfaces reply.warnings and tolerates omitted warnings", async () => {
+  const warned = await opened({
+    "open-project": () =>
+      envelope("open-project", {
+        session: { ...SAMPLE, current_round: 1 },
+        rounds: [1, 2],
+      }),
+    "delete-round": () => ({
+      ...envelope("delete-round", { rounds: [2], current_round: 2 }),
+      warnings: ["session.json had a warning"],
+    }),
+  });
+  await click(warned, "round-delete");
+  await click(warned, "confirm-accept");
+  assert.equal(status(warned), "Deleted round 1. session.json had a warning");
+
+  const bare = await opened({
+    "open-project": () =>
+      envelope("open-project", {
+        session: { ...SAMPLE, current_round: 1 },
+        rounds: [1, 2],
+      }),
+    "delete-round": () => ({
+      schema: 1,
+      action: "delete-round",
+      exit: 0,
+      report: "",
+      result: { rounds: [2], current_round: 2 },
+    }),
+  });
+  await click(bare, "round-delete");
+  await click(bare, "confirm-accept");
+  assert.equal(status(bare), "Deleted round 1.");
+});
+
+test("commandText refuses gaps, shade, preview, and fill-again when no round exists yet", async () => {
+  const page = await opened({
+    "open-project": () =>
+      envelope("open-project", {
+        session: { ...SAMPLE, current_round: 0 },
+        rounds: [],
+      }),
+  });
+  const before = page.posted.length;
+  for (const mode of ["gaps", "shade", "preview", "fill-again"]) {
+    byId(page, "command-mode").value = mode;
+    await click(page, "copy-command");
+    assert.equal(status(page), "Fill or pick a round first.", mode);
+  }
+  assert.deepEqual(actionsAfter(page, before), []);
+});

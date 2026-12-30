@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cwa_fixtures as fx  # noqa: E402 - bootstraps every import below
 
-import cw_shade  # noqa: E402 - on sys.path once the fixtures are imported
+import cw_read_commands  # noqa: E402 - on sys.path once the fixtures are imported
+import cw_shade  # noqa: E402 - same bootstrap
 import cwa_cli_run  # noqa: E402 - same bootstrap
 import cwa_envelope  # noqa: E402 - same bootstrap
 import cwa_errors  # noqa: E402 - same bootstrap
@@ -317,6 +318,25 @@ class TestPreview(ReadCase):
                 self.assertRaisesRegex(cwa_errors.RequestError, "reply limit"),
             ):
                 self.act(action, 1, **extra)
+
+    def test_refused_read_action_does_not_overwrite_persisted_svg(self) -> None:
+        sentinel = "<svg>prior</svg>"
+        prior = self.folder / ".reports" / "last-preview.svg"
+        prior.parent.mkdir(parents=True, exist_ok=True)
+        prior.write_text(sentinel, encoding="utf-8", newline="\n")
+
+        def _refuse_after_writing(args: object) -> int:
+            out_path = getattr(args, "out", None)
+            if isinstance(out_path, Path):
+                out_path.write_text("<svg>bad</svg>", encoding="utf-8", newline="\n")
+            return run.EXIT_REFUSED
+
+        with mock.patch.object(
+            cw_read_commands, "run_preview", side_effect=_refuse_after_writing
+        ):
+            answer = self.act("preview", 1)
+        self.assertEqual(answer.exit, run.EXIT_REFUSED)
+        self.assertEqual(prior.read_text(encoding="utf-8"), sentinel)
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

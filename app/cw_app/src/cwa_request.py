@@ -68,6 +68,7 @@ class Request:
     path: str | None = None
     rows: tuple[str, ...] | None = None
     kind: str | None = None
+    preserve_mask: bool | None = None
 
 
 def _folder(value: object) -> Path:
@@ -223,7 +224,10 @@ REQUEST_FIELDS: Mapping[str, tuple[frozenset[str], frozenset[str]]] = MappingPro
     {
         "new-project": (frozenset({"folder"}), frozenset()),
         "open-project": (frozenset({"folder"}), frozenset()),
-        "save-session": (frozenset({"folder", "session"}), frozenset()),
+        "save-session": (
+            frozenset({"folder", "session"}),
+            frozenset({"preserve_mask"}),
+        ),
         "check-mask": (frozenset({"mask"}), frozenset()),
         "bank-answers": (
             frozenset({"folder", "banks"}),
@@ -346,4 +350,5 @@ def parse_request(action: str, payload: bytes) -> Request:
         path=_optional(body, "path", _non_empty_text("path")),
         rows=_optional(body, "rows", _rows),
         kind=_optional(body, "kind", _non_empty_text("kind")),
+        preserve_mask=_optional(body, "preserve_mask", _bool_field("preserve_mask")),
     )

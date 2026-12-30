@@ -353,6 +353,14 @@ class TestSaveBank(fx.FolderCase):
         self.assertIn("byte-order mark", bom.report)
         self.assertEqual(bom.result, {"repairable": "bom"})
 
+        reports = folder / ".reports"
+        reports.mkdir()
+        (reports / "last.json").write_text(_VALID_BANK, encoding="utf-8", newline="\n")
+        with self.assertRaisesRegex(cwa_errors.RequestError, "project file"):
+            actions.read_bank(
+                _request("read-bank", folder=folder, bank=".reports/last.json")
+            )
+
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point
     unittest.main()

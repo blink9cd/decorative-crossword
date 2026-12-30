@@ -14,7 +14,12 @@
 
 import { mountRunExtras } from "./app_run_extras.js";
 import { NOT_STARTED } from "./bridge.js";
-import { LIST_EXTENSIONS, projectRelative } from "./paths.js";
+import {
+  LIST_EXTENSIONS,
+  WINDOWS_PATH_RE,
+  joinProjectPath,
+  projectRelative,
+} from "./paths.js";
 import { addRound, roundFolder, roundNumbers } from "./rounds.js";
 import { mountResults } from "./ui_results.js";
 import { mountRounds } from "./ui_rounds.js";
@@ -33,6 +38,10 @@ const RUNS = Object.freeze({
 /** The SVG a round keeps as fallback before another run draws. */
 const ROUND_PICTURE = "preview.svg";
 
+/** Modes needing the session mask, and command modes needing a round. */
+const MASK_ACTIONS = new Set(["fill", "fill-again", "gaps"]);
+const ROUND_MODES = new Set(["gaps", "shade", "preview"]);
+
 /**
  * @typedef {import("./app.js").Session} Session
  * @typedef {{folder: string | null, session: Session | null,
@@ -42,6 +51,7 @@ const ROUND_PICTURE = "preview.svg";
  *   ask: (action: string, request: object) => Promise<any>,
  *   commit: (changes: Partial<Session>) => void,
  *   say: (text: string) => void, epoch: () => number,
+ *   isMaskOmitted: () => boolean,
  *   mask: {setErrors: (problems: Array<{line: number | null, reason: string}>) => void},
  *   pinMessage: HTMLElement,
  *   confirm?: (message: string, acceptLabel?: string) => Promise<boolean>,
@@ -143,6 +153,17 @@ export function mountRunPanels(doc, ctx) {
   /** @type {string | null} */
   let sourcePath = null;
 
+  /** Refuse fill, fill-again, and gaps while an oversized mask is omitted. */
+  function maskBlocked(kind) {
+    if (!MASK_ACTIONS.has(kind) || !ctx.isMaskOmitted()) {
+      return false;
+    }
+    say(
+      "The project's mask is too large to load; fix shape.txt, resize the mask, or import a valid mask file first.",
+    );
+    return true;
+  }
+
   function syncSourceUi() {
     if (els.source.label !== null) {
       els.source.label.textContent = sourcePath ?? "No source file chosen";
@@ -175,11 +196,10 @@ export function mountRunPanels(doc, ctx) {
     round,
   });
 
-  async function chooseListFile() {
+  /** @param {readonly string[]} extensions */
+  async function pickProjectFile(extensions) {
     const epoch = ctx.epoch();
-    const chosen = await ctx.ask("choose-file", {
-      extensions: LIST_EXTENSIONS,
-    });
+    const chosen = await ctx.ask("choose-file", { extensions });
     if (
       chosen === null ||
       chosen.path === null ||
@@ -211,14 +231,14 @@ export function mountRunPanels(doc, ctx) {
     }
   }
 
-  /** @param {string} kind @param {any} reply */
-  function onReply(kind, reply) {
+  /** @param {string} kind @param {any} reply @param {number} requestedRound */
+  function onReply(kind, reply, requestedRound) {
     if (reply.exit === 2) {
-      results.showReply(reply, contextFor(currentRound()));
+      results.showReply(reply, contextFor(requestedRound));
       markRefusal(kind, reply.report ?? "");
       return;
     }
-    let round = currentRound();
+    let round = requestedRound;
     if (RUNS[kind].action === "fill") {
       round = reply.result.round;
       state.rounds = addRound(state.rounds, round);
@@ -273,13 +293,10 @@ export function mountRunPanels(doc, ctx) {
   /** @param {number} round */
   function pickRound(round) {
     extras.reportViewer.close();
-    extras.gridEditor.close();
-    activeSvgPath = `${roundFolder(round)}/${ROUND_PICTURE}`;
-    activeReport = {
-      round,
-      kind: null,
-      path: `${roundFolder(round)}/report.txt`,
-    };
+    extras.closeGrid();
+    const dir = roundFolder(round);
+    activeSvgPath = `${dir}/${ROUND_PICTURE}`;
+    activeReport = { round, kind: null, path: `${dir}/report.txt` };
     rounds.setExportSvgEnabled(true);
     ctx.commit({ current_round: round });
     refresh();
@@ -287,23 +304,23 @@ export function mountRunPanels(doc, ctx) {
   }
 
   async function chooseSourceFile() {
-    const epoch = ctx.epoch();
-    const chosen = await ctx.ask("choose-file", { extensions: ["json"] });
-    if (
-      chosen === null ||
-      chosen.path === null ||
-      state.folder === null ||
-      epoch !== ctx.epoch()
-    ) {
-      return;
+    const picked = await pickProjectFile(["json"]);
+    if (picked !== null) {
+      sourcePath = picked;
+      syncSourceUi();
     }
-    sourcePath = projectRelative(state.folder, chosen.path);
-    syncSourceUi();
   }
 
   async function commandText(mode = "fill") {
+    if (maskBlocked(mode)) {
+      return null;
+    }
     const epoch = ctx.epoch();
     const round = currentRound();
+    if ((ROUND_MODES.has(mode) || mode === "fill-again") && round === 0) {
+      say("Fill or pick a round first.");
+      return null;
+    }
     const request = {
       folder: state.folder,
       session: state.session,
@@ -311,10 +328,8 @@ export function mountRunPanels(doc, ctx) {
       ...(mode === "fill" && sourcePath !== null
         ? { source_path: sourcePath }
         : {}),
-      ...(mode === "fill-again" && round > 0 ? { source_round: round } : {}),
-      ...(mode === "gaps" || mode === "shade" || mode === "preview"
-        ? { round }
-        : {}),
+      ...(mode === "fill-again" ? { source_round: round } : {}),
+      ...(ROUND_MODES.has(mode) ? { round } : {}),
     };
     const reply = await ctx.ask("command-line", request);
     // A line for a project no longer open is neither shown nor copied.
@@ -325,7 +340,7 @@ export function mountRunPanels(doc, ctx) {
       say(reply.report.trim());
       return null;
     }
-    return reply.result.text;
+    return { text: reply.result.text, warnings: reply.warnings };
   }
 
   els.source.choose?.addEventListener("click", () => chooseSourceFile());
@@ -345,15 +360,23 @@ export function mountRunPanels(doc, ctx) {
     activeSvgPath: () => activeSvgPath,
     activeReport: () => activeReport,
     applyListPath: (section, key, path) =>
-      settings.applyListPath(section, key, path),
+      settings.applyListPath(
+        section,
+        key,
+        path,
+        WINDOWS_PATH_RE.test(String(state.folder)),
+        state.folder,
+      ),
     onDeletedRound: () => {
       extras.reportViewer.close();
-      extras.gridEditor.close();
+      extras.closeGrid();
       activeSvgPath = null;
       activeReport = null;
+      rounds.setExportSvgEnabled(false);
       results.clear();
       refresh();
     },
+    refresh,
     onSavedGrid: (reply, round) => {
       activeSvgPath = reply.result.svg_path ?? null;
       activeReport = { round, kind: null, path: reply.result.report_path };
@@ -365,25 +388,30 @@ export function mountRunPanels(doc, ctx) {
 
   const settings = mountSettings(doc, els.settings, {
     onChange: (section, values) => ctx.commit({ [section]: values }),
-    chooseFile: chooseListFile,
+    chooseFile: () => pickProjectFile(LIST_EXTENSIONS),
     onEditList: (section, key, current) =>
       extras.editList(section, key, current),
     onNewList: (section, key) =>
-      extras.listEditor.openNew(section, key, `lists/${key}.txt`),
+      extras.newList(section, key, `lists/${key}.txt`),
   });
   const results = mountResults(doc, els.results, {
     commandText,
-    copied: (ok, text) => {
-      if (ok) {
-        say("Copied the command line.");
-      } else if (text !== null) {
-        say("Could not copy: select the line below and copy it.");
+    copied: (ok, text, warnings) => {
+      const msg = ok
+        ? "Copied the command line."
+        : text !== null
+          ? "Could not copy: select the line below and copy it."
+          : null;
+      if (msg !== null) {
+        say([msg, ...warnings].join(" "));
       }
     },
     onViewFullReport: () => extras.reportViewer.open(),
     onRevealReport: () => {
       if (state.folder !== null && activeReport !== null) {
-        ctx.ask("reveal", { path: `${state.folder}/${activeReport.path}` });
+        ctx.ask("reveal", {
+          path: joinProjectPath(state.folder, activeReport.path),
+        });
       }
     },
     clipboard: ctx.clipboard,
@@ -412,6 +440,9 @@ export function mountRunPanels(doc, ctx) {
           },
     isCurrent: (epoch) => epoch === ctx.epoch(),
     check: (kind) => {
+      if (maskBlocked(kind)) {
+        return false;
+      }
       const passes = settings.check(RUNS[kind].section);
       if (!passes) {
         say("Fix the marked settings first.");
@@ -446,18 +477,12 @@ export function mountRunPanels(doc, ctx) {
   return {
     /** Show the project now in `state`, its results empty. */
     showProject() {
-      activeSvgPath =
-        currentRound() > 0
-          ? `${roundFolder(currentRound())}/${ROUND_PICTURE}`
-          : null;
-      activeReport =
-        currentRound() > 0
-          ? {
-              round: currentRound(),
-              kind: null,
-              path: `${roundFolder(currentRound())}/report.txt`,
-            }
-          : null;
+      const round = currentRound();
+      const dir = round > 0 ? roundFolder(round) : null;
+      activeSvgPath = dir ? `${dir}/${ROUND_PICTURE}` : null;
+      activeReport = dir
+        ? { round, kind: null, path: `${dir}/report.txt` }
+        : null;
       sourcePath = null;
       syncSourceUi();
       extras.closeAll();
@@ -467,6 +492,8 @@ export function mountRunPanels(doc, ctx) {
       refresh();
     },
     exportSvg: () => extras.exportSvg(),
+    dirtyList: () => extras.dirtyList(),
+    confirmLeave: () => extras.confirmLeave(),
     runs,
   };
 }

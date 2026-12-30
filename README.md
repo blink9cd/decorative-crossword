@@ -409,10 +409,10 @@ round's source grid into a new round with stray highlighting, displays full save
 exports the active SVG or grid JSON, deletes rounds, and resets a malformed `session.json`.
 Everything it does is a run of this command-line tool, and the command line works without it.
 
-There is no download. You build the app from this source on your own Mac, and the kit in
-`page_app_kit/` signs it through `signed_app/` with a certificate from your own keychain, a
-self-signed one included. It is not signed with an Apple Developer ID or notarized, so it runs
-on the Mac that built it.
+To build the app from this source on your own Mac instead of installing the Homebrew cask above,
+the kit in `page_app_kit/` signs it through `signed_app/` with a certificate from your own
+keychain, a self-signed one included. A source-built copy is not signed with an Apple Developer
+ID or notarized, so it runs on the Mac that built it.
 
 **Needs** macOS 14 or later, Python 3.12 or newer, Swift (from Xcode), and a code-signing
 certificate in your keychain (a pre-rendered `AppIcon.icns` ships beside the SVG drawings,
@@ -441,7 +441,8 @@ folder and installs nothing, and the `uninstall-app` mode removes the app.
 
 **What it touches.** The app writes only inside the project folder you open: `session.json`
 (with `session.json.bak` or numbered backups on **Reset session**), `shape.txt` (removed when
-**Clear mask** saves), one folder per round under `rounds/` (published whole from `.draft-*`
+**Clear mask** saves; on **Reset session**, a valid `shape.txt` is preserved while a malformed
+one is backed up to `shape.txt.bak` or a numbered suffix), one folder per round under `rounds/` (published whole from `.draft-*`
 folders; removed on **Delete round**), `.reports/` (`last-gaps.txt`, `last-shade.txt`,
 `last-preview.txt`, and their latest SVGs for full-report viewing and active export),
 project-local companion plain-text lists (`.txt`, `.lst`, `.dict`, `.words`, `.csv`) you

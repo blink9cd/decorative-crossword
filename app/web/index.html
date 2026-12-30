@@ -92,7 +92,7 @@
             <ul id="bank-errors" class="errors" aria-label="Bank problems"></ul>
             <ul
               id="bank-warnings"
-              class="errors"
+              class="warnings"
               aria-label="Bank warnings"
             ></ul>
             <div id="bank-editor" class="bank-editor" hidden>
@@ -357,7 +357,7 @@
             </div>
             <pre id="report-full-text" class="report" tabindex="0"></pre>
           </div>
-          <ul id="result-warnings" class="errors" aria-label="Warnings"></ul>
+          <ul id="result-warnings" class="warnings" aria-label="Warnings"></ul>
           <div class="command">
             <select id="command-mode" aria-label="Command mode">
               <option value="fill">Fill</option>
@@ -366,7 +366,13 @@
               <option value="shade">Shade</option>
               <option value="preview">Preview</option>
             </select>
-            <button type="button" id="copy-command">Copy command</button>
+            <button
+              type="button"
+              id="copy-command"
+              title="Copy CLI command (POSIX shell syntax: macOS Terminal, Linux, or Git Bash)"
+            >
+              Copy command
+            </button>
             <code id="command-text" class="command-text"></code>
           </div>
         </section>

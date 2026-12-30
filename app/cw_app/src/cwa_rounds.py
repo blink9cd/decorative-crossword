@@ -40,6 +40,10 @@ DRAFT_PREFIX = ".draft-"
 def _rounds_folder(folder: Path) -> Path:
     """The project's `rounds/`, made when missing, and inside the folder."""
     rounds = cwa_paths.inside(folder, Path(cwa_session.ROUNDS_DIR))
+    if cwa_paths.is_link(folder / cwa_session.ROUNDS_DIR):
+        raise cwa_errors.RequestError(
+            f"{cwa_session.ROUNDS_DIR} is a link, not a folder"
+        )
     try:
         rounds.mkdir(exist_ok=True)
     except OSError as exc:
@@ -60,7 +64,7 @@ def _clear_leftovers(rounds: Path) -> None:
     for entry in rounds.iterdir():
         if (
             entry.name.startswith(DRAFT_PREFIX)
-            and not entry.is_symlink()
+            and not cwa_paths.is_link(entry)
             and entry.is_dir()
         ):
             shutil.rmtree(entry)
@@ -101,11 +105,16 @@ def write_file(draft_path: Path, name: str, text: str) -> None:
 def publish(folder: Path, draft_path: Path, number: int) -> Path:
     """Rename the draft to round `number`'s folder, and return that folder.
 
-    RequestError when the round's folder already exists, or leads out of the
-    project folder: a round is never replaced, and never written elsewhere.
+    RequestError when `rounds/` is a link, or the round's folder already exists,
+    or leads out of the project folder: a round is never replaced, and never
+    written elsewhere.
     """
     target = cwa_session.round_dir(folder, number)
     cwa_paths.inside(folder, target)
+    if cwa_paths.is_link(folder / cwa_session.ROUNDS_DIR):
+        raise cwa_errors.RequestError(
+            f"{cwa_session.ROUNDS_DIR} is a link, not a folder"
+        )
     # lexists, not exists: a dangling link at the name is still a name taken.
     if os.path.lexists(target):
         raise cwa_errors.RequestError(

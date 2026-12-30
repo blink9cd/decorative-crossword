@@ -23,8 +23,9 @@ import { roundLabel } from "./rounds.js";
  * @typedef {{pins: readonly import("./pins.js").Pin[], mask: readonly string[],
  *   round: number}} ReplyContext
  * @typedef {{navigator: {clipboard?: any}, ClipboardItem?: any}} ClipboardEnv
- * @typedef {{commandText: (mode?: string) => Promise<string | null>,
- *   copied: (ok: boolean, text: string | null) => void,
+ * @typedef {{text: string, warnings: readonly string[]}} CommandResult
+ * @typedef {{commandText: (mode?: string) => Promise<string | CommandResult | null>,
+ *   copied: (ok: boolean, text: string | null, warnings: readonly string[]) => void,
  *   clipboard: ClipboardEnv,
  *   onViewFullReport?: () => void,
  *   onRevealReport?: () => void}} ResultHandlers
@@ -194,15 +195,20 @@ export function mountResults(doc, els, handlers) {
 
   els.copy.addEventListener("click", () => {
     const mode = els.commandMode?.value ?? "fill";
-    const text = handlers.commandText(mode);
+    const result = handlers.commandText(mode);
+    const text = result.then((value) =>
+      value === null || typeof value === "string" ? value : value.text,
+    );
     const copied = copyText(
       handlers.clipboard.navigator,
       text,
       handlers.clipboard.ClipboardItem,
     );
-    Promise.all([text, copied]).then(([line, ok]) => {
+    Promise.all([result, text, copied]).then(([value, line, ok]) => {
+      const warnings =
+        value !== null && typeof value === "object" ? value.warnings : [];
       els.command.textContent = line ?? "";
-      handlers.copied(ok, line);
+      handlers.copied(ok, line, warnings);
     });
   });
   els.reportViewFull?.addEventListener("click", () =>

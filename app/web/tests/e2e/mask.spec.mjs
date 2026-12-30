@@ -94,7 +94,7 @@ test("the mask's problems from save-session are listed", async ({ page }) => {
     "every cell is forbidden",
   ]);
   await cell(page, 0, 0).click();
-  await settledSaves(page);
+  await settledSaves(page, 2);
   await expect(page.locator("#mask-errors li")).toHaveCount(0);
 });
 

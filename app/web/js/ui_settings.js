@@ -14,7 +14,7 @@
 //
 // Paths and file text reach the controls as values, never as markup.
 
-import { normalizeRelPath } from "./paths.js";
+import { canonicalBankPath, normalizeRelPath, pathKey } from "./paths.js";
 import { SECTION_FIELDS, sectionProblems, validateField } from "./settings.js";
 
 /**
@@ -348,17 +348,31 @@ export function mountSettings(doc, container, handlers) {
     markField(section, key, text) {
       mark(section, key, text, "rule");
     },
-    /** Set a path/paths control value programmatically and commit. @param {string} section @param {string} key @param {string} path */
-    applyListPath(section, key, path) {
+    /**
+     * Set a path/paths control value programmatically and commit.
+     * @param {string} section
+     * @param {string} key
+     * @param {string} path
+     * @param {boolean} [windows]
+     * @param {string | null} [folder]
+     */
+    applyListPath(section, key, path, windows = false, folder = null) {
       const parts = partsOf(section, key);
-      const normalized = normalizeRelPath(path);
+      const keyOf = (entry) =>
+        pathKey(
+          folder !== null
+            ? canonicalBankPath(folder, entry)
+            : normalizeRelPath(entry, windows),
+          windows,
+        );
+      const targetKey = keyOf(path);
       parts.control.value =
         parts.spec.kind === "paths" && parts.control.value.trim()
           ? parts.control.value
               .split("\n")
               .map((line) => line.trim())
               .filter(Boolean)
-              .some((line) => normalizeRelPath(line) === normalized)
+              .some((line) => keyOf(line) === targetKey)
             ? parts.control.value
             : `${parts.control.value.trimEnd()}\n${path}`
           : path;

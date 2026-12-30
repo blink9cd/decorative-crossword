@@ -108,7 +108,11 @@ _IGNORED_ENTRIES = frozenset({".DS_Store"})
 def new_project(request: cwa_request.Request) -> Answer:
     """Make a project skeleton (`session.json`, `rounds/`) in a new or empty folder."""
     folder = required(request.folder, "folder")
-    if folder.exists() and not folder.is_dir():
+    try:
+        not_a_folder = folder.exists() and not folder.is_dir()
+    except OSError as exc:
+        return _refused(f"could not inspect {folder}: {exc}")
+    if not_a_folder:
         return _refused(f"{folder} is not a folder")
     try:
         occupied = folder.is_dir() and any(
@@ -163,7 +167,8 @@ def open_project(request: cwa_request.Request) -> Answer:
         )
     verb = "adopted" if adopted else "opened"
     mask_errors = _mask_errors(cwa_session.mask_problems(session.mask))
-    if cwa_envelope.encoded_size(session.mask) > cwa_envelope.MASK_BUDGET:
+    mask_omitted = cwa_envelope.encoded_size(session.mask) > cwa_envelope.MASK_BUDGET
+    if mask_omitted:
         session = replace(session, mask=())
         warnings = cwa_envelope.bounded_warnings(
             (
@@ -183,6 +188,7 @@ def open_project(request: cwa_request.Request) -> Answer:
             # A mask the editor cannot use (too big, ragged) is listed, never
             # refused: the folder opens so the operator can fix it.
             "mask_errors": mask_errors,
+            "mask_omitted": mask_omitted,
         },
     )
 
@@ -190,7 +196,11 @@ def open_project(request: cwa_request.Request) -> Answer:
 def save_session(request: cwa_request.Request) -> Answer:
     """Write `session.json`, and `shape.txt` when the mask is good; list the mask's problems."""
     folder = cwa_paths.project_folder(required(request.folder, "folder"))
-    problems = cwa_session.save_session(folder, required(request.session, "session"))
+    problems = cwa_session.save_session(
+        folder,
+        required(request.session, "session"),
+        preserve_mask=bool(request.preserve_mask),
+    )
     report = f"saved {cwa_session.SESSION_FILE}\n"
     if problems:
         report += f"{cwa_session.SHAPE_FILE} not written: the mask has problems\n"
@@ -328,10 +338,21 @@ def command_line(request: cwa_request.Request) -> Answer:
     session = required(request.session, "session")
     mode = "fill" if request.mode is None else request.mode
     if mode in ("fill", "fill-again"):
+        if (
+            mode == "fill-again"
+            and request.source_round is None
+            and request.source_path is None
+        ):
+            return _refused("fill-again requires source_round or source_path")
         refused = mask_refusal(session)
         if refused is not None:
             return refused
-        next_dir = cwa_session.round_dir(folder, cwa_session.next_round(folder))
+        next_num = cwa_session.next_round(folder)
+        if next_num >= cwa_session.ROUND_LIMIT:
+            raise cwa_errors.RequestError(
+                f"the folder already holds round {cwa_session.ROUND_LIMIT - 1}"
+            )
+        next_dir = cwa_session.round_dir(folder, next_num)
         argv = cwa_argv.fill_argv(
             session,
             folder,

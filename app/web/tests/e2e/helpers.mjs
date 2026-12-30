@@ -61,8 +61,12 @@ export async function drag(page, cells) {
   await page.mouse.up();
 }
 
-/** Wait past the autosave debounce, then return the save-session calls. */
-export async function settledSaves(page) {
-  await page.waitForTimeout(900);
+/** Wait until at least `expectedCount` save-session calls land, then return them. */
+export async function settledSaves(page, expectedCount = 1) {
+  await expect
+    .poll(async () => (await calls(page, "save-session")).length, {
+      timeout: 3000,
+    })
+    .toBeGreaterThanOrEqual(expectedCount);
   return calls(page, "save-session");
 }

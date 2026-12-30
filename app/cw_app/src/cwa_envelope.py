@@ -12,6 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TypeVar
 
+import cwa_errors
+
 #: The envelope's own schema version; a reader refuses one it does not know.
 SCHEMA = 1
 
@@ -176,3 +178,35 @@ class Answer:
     def render(self, action: str) -> str:
         """This answer as the envelope for `action`."""
         return envelope(action, self.exit, self.report, self.warnings, self.result)
+
+
+def fit_answer(
+    action: str,
+    exit_code: int,
+    report: str,
+    result: dict[str, object],
+    warnings: Sequence[str],
+    *,
+    svg_omitted: bool = False,
+) -> Answer:
+    """Verify `action`'s reply fits `MAX_REPLY_BYTES`, omitting inline SVG if needed."""
+    if svg_omitted:
+        result["svg_omitted"] = True
+    bounded = bounded_warnings(warnings)
+    answer = Answer(exit=exit_code, report=report, result=result, warnings=bounded)
+    try:
+        answer.render(action)
+    except ReplyTooLargeError as exc:
+        if result.get("svg") is None:
+            raise cwa_errors.RequestError(str(exc)) from exc
+        result["svg"] = None
+        result["svg_omitted"] = True
+        omitted_warnings = bounded_warnings((SVG_OMITTED_WARNING, *bounded))
+        answer = Answer(
+            exit=exit_code, report=report, result=result, warnings=omitted_warnings
+        )
+        try:
+            answer.render(action)
+        except ReplyTooLargeError as second_exc:
+            raise cwa_errors.RequestError(str(second_exc)) from second_exc
+    return answer

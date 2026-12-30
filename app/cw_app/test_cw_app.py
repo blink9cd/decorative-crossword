@@ -315,7 +315,7 @@ class TestReadRequestFileHardening(MainCase):
 
 
 class TestProjectRoot(unittest.TestCase):
-    """The crossword is found at the root, two levels above the backend's file."""
+    """The crossword is found at the root, two folders above the backend's folder."""
 
     def test_this_tool_finds_its_project(self) -> None:
         self.assertTrue((cw_app.PROJECT / "decorative_crossword.py").is_file())

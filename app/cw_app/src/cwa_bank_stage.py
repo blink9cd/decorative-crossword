@@ -95,16 +95,30 @@ def _encode_chunk(text: str, bank: str, meta: Path, data: Path) -> bytes:
         raise cwa_errors.RequestError(f"{bank} is not valid UTF-8: {exc}") from exc
 
 
-def _write_meta(
-    meta: Path,
-    data: Path,
+def _format_meta(
     next_index: int,
     total_bytes: int,
     normalized_bank: str,
-) -> None:
-    """Atomically write the tiny stage header binding index, byte count, and bank."""
+    meta: Path,
+    data: Path,
+) -> str:
+    """Format the stage header and enforce `_MAX_META_BYTES` before any write."""
     encoded_bank = json.dumps(normalized_bank, ensure_ascii=True)
     payload = f"{next_index}\n{total_bytes}\n{encoded_bank}\n"
+    if len(payload.encode("utf-8")) > _MAX_META_BYTES:
+        cleanup_stage(meta, data)
+        raise cwa_errors.RequestError(
+            f"stage metadata for {normalized_bank} exceeds the {_MAX_META_BYTES} byte limit"
+        )
+    return payload
+
+
+def _write_meta(
+    meta: Path,
+    data: Path,
+    payload: str,
+) -> None:
+    """Atomically write a pre-validated stage header."""
     try:
         cw_emit.write_atomically(meta, payload)
     except cw_emit.EmitError as exc:
@@ -237,6 +251,7 @@ def stage_chunk(
         if done:
             cleanup_stage(meta, data)
             return text, total_bytes
+        meta_payload = _format_meta(1, total_bytes, normalized_bank, meta, data)
         try:
             cw_emit.write_atomically(data, text)
         except (
@@ -244,7 +259,7 @@ def stage_chunk(
         ) as exc:  # pragma: no cover - mirrors write_atomically test
             cleanup_stage(meta, data)
             raise cwa_errors.RequestError(str(exc)) from exc
-        _write_meta(meta, data, 1, total_bytes, normalized_bank)
+        _write_meta(meta, data, meta_payload)
         return None, total_bytes
 
     expected, staged_bytes, staged_bank = _read_meta(meta, data, bank)
@@ -265,8 +280,11 @@ def stage_chunk(
             f"{bank} is larger than the {cw_input.MAX_INPUT_BYTES} bytes a bank may be"
         )
     if not done:
+        meta_payload = _format_meta(
+            chunk_index + 1, total_bytes, normalized_bank, meta, data
+        )
         _append_data(data, chunk_bytes, staged_bytes, bank, meta)
-        _write_meta(meta, data, chunk_index + 1, total_bytes, normalized_bank)
+        _write_meta(meta, data, meta_payload)
         return None, total_bytes
     existing = _read_staged_data(data, staged_bytes, bank, meta)
     cleanup_stage(meta, data)

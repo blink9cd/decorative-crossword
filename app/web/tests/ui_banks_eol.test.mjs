@@ -117,3 +117,24 @@ test("bank editor stays clean when textarea normalizes CRLF or lone CR to LF", (
     assert.deepEqual(events.at(-1), ["save", "mixed.json", '{\n"a": 2\n}\n']);
   }
 });
+
+test("isCurrentSave, markSaved, and showEditError ignore stale save tokens", () => {
+  const { win, doc, api } = banksPanel();
+  const text = doc.getElementById("bank-editor-text");
+  const save = doc.getElementById("bank-save");
+  const err = doc.getElementById("bank-editor-error");
+  api.openEditor("local.json", '{"a": 1}');
+  text.value = '{"a": 2}';
+  text.dispatchEvent(new win.Event("input", { bubbles: true }));
+  assert.equal(api.isCurrentSave(undefined), true);
+  assert.equal(api.isCurrentSave(999), false);
+
+  mouse(win, save, "click");
+  assert.equal(save.disabled, true);
+  // Stale tokens are ignored by markSaved and showEditError.
+  api.markSaved("local.json", '{"a": 2}', 999);
+  assert.equal(save.disabled, true);
+  api.showEditError("local.json", '{"a": 2}', "stale err", 999);
+  assert.equal(err.textContent, "");
+  assert.equal(save.disabled, true);
+});

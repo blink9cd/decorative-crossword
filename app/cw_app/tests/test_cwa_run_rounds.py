@@ -162,6 +162,21 @@ class TestDraft(fx.FolderCase):
         ):
             self.fail("a draft was made in a file")
 
+    def test_internal_symlinked_rounds_is_refused_in_draft_and_publish(self) -> None:
+        inner = self.folder / "elsewhere"
+        inner.mkdir()
+        (self.folder / "rounds").symlink_to(inner, target_is_directory=True)
+        with (
+            self.assertRaisesRegex(cwa_errors.RequestError, "link"),
+            cwa_rounds.draft(self.folder),
+        ):
+            self.fail("a draft was made inside symlinked rounds")
+        draft_dir = self.folder / ".manual-draft"
+        draft_dir.mkdir()
+        with self.assertRaisesRegex(cwa_errors.RequestError, "link"):
+            cwa_rounds.publish(self.folder, draft_dir, 1)
+        self.assertEqual(list(inner.iterdir()), [])
+
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point
     unittest.main()

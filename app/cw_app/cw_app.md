@@ -19,7 +19,7 @@ Any Python 3.12 or later interpreter runs it; `python3.12` stands for one.
 | `--request` | yes | The JSON request file to read, at most 4 MiB. |
 
 Prerequisites: Python 3.12 or later, and this folder at `app/cw_app/` in the repository: the
-tool takes the crossword from the root, two levels above its own file, where
+tool takes the crossword from the root, two folders above this file's folder, where
 `decorative_crossword.py` must be, so the repository can be moved or renamed freely.
 
 ## Exit codes
@@ -50,14 +50,14 @@ and `cwa_envelope` enforces `MAX_REPLY_BYTES` centrally so no action silently ex
 | Action | Request fields | Result fields |
 | --- | --- | --- |
 | `new-project` | `folder` | `session` |
-| `open-project` | `folder` | `session`, `rounds`, `adopted`, `mask_errors` (or `session_malformed` on exit 2) |
-| `save-session` | `folder`, `session` | `mask_errors` |
+| `open-project` | `folder` | `session`, `rounds`, `adopted`, `mask_errors`, `mask_omitted` (or `session_malformed` on exit 2) |
+| `save-session` | `folder`, `session`, optional `preserve_mask` | `mask_errors` |
 | `check-mask` | `mask` | `mask_errors` |
 | `bank-answers` | `folder`, `banks`, optional `offset`, `limit` | `answers` (with `clue`, `rating`), `themes`, `bank_errors`, `offset`, `total_answers`, `next_offset`, `has_more` |
 | `read-bank` | `folder`, `bank`, optional `offset`, `expected_sha256` | `text`, `next_offset`, `total_chars`, `done`, `sha256` (or `repairable` on exit 2) |
 | `save-bank` | `folder`, `bank`, `text`, optional `banks`, `chunk_id`, `chunk_index`, `done` | (empty, or `staged_bytes` while staging) |
 | `copy-bank` | `folder`, `bank`, optional `target` | `bank` |
-| `repair-bank` | `folder`, `bank`, `mode` | `repaired`, `stripped_bom`, `replacements` |
+| `repair-bank` | `folder`, `bank`, `mode` | `repaired`, `stripped_bom`, `replacements` (or `repairable` on exit 2) |
 | `import-words` | `folder`, `bank`, one of `source_path` or `words_text`, optional `create`, `banks` | `bank`, `created`, `imported`, `duplicates`, `invalid`, `invalid_samples`, `total_entries` |
 | `read-report` | `folder`, one of `round` or `kind`, optional `offset`, `expected_sha256` | `text`, `next_offset`, `total_chars`, `done`, `sha256`, `path` |
 | `read-list` | `folder`, `path`, optional `offset`, `expected_sha256` | `text`, `next_offset`, `total_chars`, `done`, `sha256`, `path` |
@@ -66,7 +66,7 @@ and `cwa_envelope` enforces `MAX_REPLY_BYTES` centrally so no action silently ex
 | `read-grid` | `folder`, `round` | `round`, `rows`, `strays`, `sha256` |
 | `save-grid` | `folder`, `round`, `rows`, optional `expected_sha256` | `round`, `rows`, `strays`, `svg`, `svg_path`, `report_path` |
 | `delete-round` | `folder`, `round` | `rounds`, `current_round` |
-| `reset-session` | `folder` | `session`, `rounds`, `backup`, `mask_errors` |
+| `reset-session` | `folder` | `session`, `rounds`, `backup`, `shape_backup`, `mask_errors` |
 | `command-line` | `folder`, `session`, optional `mode`, `source_round`, `source_path`, `round` | `argv`, `text` |
 | `fill` | `folder`, `session`, optional `source_round`, `source_path` | `round`, `svg`, `svg_path`, `report_path`, `report_truncated`, `rows`, `conforming`, `missed`, `strays`, `featured`, `remedies` |
 | `gaps` | `folder`, `session`, `round` | `svg`, `svg_path`, `report_path`, `report_truncated`, `gaps` |
@@ -95,11 +95,16 @@ an action does not read is refused rather than ignored, so a misspelled one is c
   lists the mask's problems as `check-mask` judges them (a picture past 25 cells a side, say):
   the folder still opens, so the operator can fix the mask. A picture past the cap, by its
   rows or its widest row, is that one problem alone, never one per row, so the reply stays
-  small however many rows the file holds.
-- **`save-session`** always writes `session.json`, so no edit is lost. It writes `shape.txt`
-  only when the mask is drawn and has no problems; when `mask` is empty it removes an existing
-  regular `shape.txt` (never a symlink) so terminal runs match the unmasked session; otherwise
-  `shape.txt` stays as it was and `mask_errors` says why.
+  small however many rows the file holds. When the encoded mask exceeds `MASK_BUDGET`,
+  `open-project` omits the mask rows from `session.mask` (`[]`), sets `mask_omitted` to `true`,
+  and prepends a warning telling the operator to fix `shape.txt` or draw a new mask.
+- **`save-session`** always writes `session.json`, so no edit is lost, refusing with exit 2 if
+  the serialized `session.json` would exceed `cw_input.MAX_INPUT_BYTES`. When `preserve_mask`
+  is `true`, the existing on-disk mask and `shape.txt` are preserved untouched while other
+  session edits are saved. Otherwise, it writes `shape.txt` only when the mask is drawn and has
+  no problems; when `mask` is empty it removes an existing regular `shape.txt` (never a
+  symlink) so terminal runs match the unmasked session; otherwise `shape.txt` stays as it was
+  and `mask_errors` says why.
 - **`check-mask`** judges a mask without saving: envelope exit 0 when good, 2 when not.
   `mask_errors` are `{"line", "reason"}`, the line 1-based; a fault of the whole picture (too
   large, every cell masked) has `line` null and the crossword's own wording.
@@ -117,7 +122,7 @@ an action does not read is refused rather than ignored, so a misspelled one is c
   requests reassembles large banks without torn reads. Paths resolving outside `folder`
   (including escaping symlinks), the project folder itself, directories, non-`.json` files,
   and reserved project files (`session.json`, `shape.txt`, `grid_source.json`, and anything
-  under `rounds/`, matched case-insensitively) are refused.
+  under `rounds/` or `.reports/`, matched case-insensitively) are refused.
 - **`save-bank`** merges theme declarations across the session's other banks (from `banks` or
   `session.json`) before validating `text` with `cw_json.loads` and `cw_bank.parse_bank`, then
   atomically overwrites an existing `.json` word-bank file inside `folder` subject to the
@@ -131,7 +136,9 @@ an action does not read is refused rather than ignored, so a misspelled one is c
 - **`copy-bank`** copies an external `.json` bank (raw bytes, regular-file and size checks)
   into the project folder at `target` or a unique derived filename so it can be edited.
 - **`repair-bank`** atomically repairs a BOM-prefixed (`strip-bom`) or invalid-UTF-8
-  (`replace-invalid-utf8`) project-local bank.
+  (`replace-invalid-utf8`) project-local bank. When `strip-bom` encounters invalid UTF-8 bytes
+  after the BOM, it refuses without modifying the file and returns exit 2 with
+  `result={"repairable": "utf8"}`.
 - **`import-words`** imports a plain-text word list or dictionary (either from `source_path`
   on disk or pasted `words_text`, ignoring blank lines and `#` comments) into a new
   (`create: true`) or existing (`create: false`) project-local `.json` bank, merging session
@@ -147,18 +154,23 @@ an action does not read is refused rather than ignored, so a misspelled one is c
   companion plain-text lists (`.txt`, `.lst`, `.dict`, `.words`, `.csv`), refusing reserved
   project files, `.reports/`, and `rounds/`.
 - **`read-mask`** reads a mask file, dropping `#` comments and trimming trailing spaces, and
-  returns `rows` and `mask_errors`.
+  returns `rows` and `mask_errors`. When the encoded mask exceeds `MASK_BUDGET`, it returns
+  exit 2 with an empty `result` instead of truncating or exceeding `MAX_REPLY_BYTES`.
 - **`read-grid`** reads a round's `grid_source.json` rows, stray letters, and SHA-256 digest.
 - **`save-grid`** validates edited rows (with optional `expected_sha256` guard), writes a new
   round preserving metadata such as themes and clues, renders its `preview.svg`, and leaves the
   original round untouched.
 - **`delete-round`** removes a real round directory and keeps `current_round` valid.
 - **`reset-session`** backs up a malformed `session.json` (`session.json.bak` or numbered
-  suffix) and writes default settings preserving `rounds/`.
+  suffix), preserves a valid `shape.txt` (or backs up a malformed one to `shape.txt.bak`),
+  and writes default settings preserving `rounds/`.
 - **`command-line`** answers the CLI line for `mode` (`fill` default, `fill-again`, `gaps`,
-  `shade`, or `preview`), honoring `source_round`, `source_path`, and `round`. For `fill` and
-  `fill-again`, a session whose mask has problems is refused (exit 2, naming each problem);
-  `text` leads with `mkdir -p rounds/NNN &&`. For `gaps`, a valid mask whose dimensions differ
+  `shade`, or `preview`), honoring `source_round`, `source_path`, and `round` (`fill-again`
+  requires `source_round` or `source_path`). For `fill` and
+  `fill-again`, a session whose mask has problems is refused (exit 2, naming each problem), and
+  a folder already holding round 999 is refused (exit 2);
+  `text` leads with `mkdir -p rounds/NNN &&` (POSIX shell syntax, suitable for macOS Terminal,
+  Linux, or Git Bash). For `gaps`, a valid mask whose dimensions differ
   from the round skips `--mask shape.txt` with a warning. `argv` starts at the subcommand,
   with project paths relative to the project folder; `text` puts the interpreter running this
   backend and the crossword's entry point, both absolute, in front of it. **Paste `text` into
@@ -230,8 +242,12 @@ option names, decides what a setting may be.
 
 Only inside the project folder the request names, and only after resolving the path: a `..`
 part, an absolute path elsewhere, and a link pointing out of the folder all resolve outside it
-and are refused. A link that resolves inside the folder is allowed: what is checked is where a
-write lands, and that is the resolved path, whatever names lead to it. Project file writes
+and are refused. Link policy differs by path role: plain-text lists (`read-list` and
+`save-list`), the adopted root `grid_source.json`, `.reports/` and its files, `rounds/` and
+round folders, `session.json` on `reset-session`, and `shape.txt` on unlink refuse all links
+and reparse points, whereas word-bank paths (`read-bank`, `save-bank`, `import-words`,
+`repair-bank`) and `save-session` writes resolve internal links that stay inside the
+project folder. Project file writes
 (`session.json`, `shape.txt`, `save-bank` single-shot and final commits, `import-words` bank
 creation and merges, `repair-bank`, `save-list`, `.reports/` files, and
 `.bank-save-<chunk_id>.tmp` stage headers) go through the crossword's atomic writer

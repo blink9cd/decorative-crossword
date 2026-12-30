@@ -78,7 +78,9 @@ row, and pressing Return in it squares a ragged mask at that width.
    which it adopts: the grid becomes round 1, with its picture. If `session.json` exists
    but cannot be read or parsed, the app offers **Reset session**, backing up the broken
    file (`session.json.bak` or numbered suffix) before replacing it with defaults while
-   keeping `rounds/`. The File menu has the same two items, plus **Open Recent** and **Close**.
+   keeping `rounds/` and preserving a valid `shape.txt` (or backing up a malformed
+   `shape.txt` to `shape.txt.bak` or a numbered suffix). The File menu has the same two
+   items, plus **Open Recent** and **Close**.
 2. **Shape the mask.** Set **Rows** and **Columns**, then click or drag cells to switch them
    between free and forbidden; the arrow keys move and Space switches. **Clear mask** drops
    the mask (`shape.txt` is removed on save), and **Import mask** loads a mask file into

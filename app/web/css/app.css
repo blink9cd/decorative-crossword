@@ -1,6 +1,4 @@
-/* The Decorative Crossword page. Light and dark follow the system; every
-   color is a custom property set once per scheme, so a rule below never names
-   a color of its own. */
+/* Light and dark follow the system; colors are set once per scheme. */
 
 :root {
   color-scheme: light dark;
@@ -14,6 +12,7 @@
   --masked-text: #fbfaf7;
   --accent: #1d5fa8;
   --error: #a3261b;
+  --warning: #8a5300;
   --gap-mark: #1f7a4d;
   --shade: #f2c94c;
   --cell: 26px;
@@ -34,6 +33,7 @@
     --masked-text: #ece9e3;
     --accent: #8cb8f0;
     --error: #ff8a7a;
+    --warning: #f0b84c;
     --gap-mark: #6fd3a0;
     --shade: #8a6d12;
   }
@@ -97,14 +97,10 @@ h3 {
   margin: 8px var(--gap) 0;
 }
 
-/* The editor beside a fixed-width side column, with the results under the
-   editor. The side column spans both rows, so its settings, drawn by the page
-   once it loads, grow beside the results rather than pushing them down. */
+/* Editor beside fixed-width side column; results under editor. */
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--side);
-  /* The flexible second row takes the side column's extra height, so the
-     editor's row keeps its own and the results stay put. */
   grid-template-rows: auto 1fr;
   align-items: start;
   gap: var(--gap);
@@ -143,8 +139,7 @@ h3 {
   margin: 0 0 8px;
 }
 
-/* A wide mask scrolls inside its column rather than crowding the side panels.
-   touch-action keeps a finger drag painting instead of scrolling the page. */
+/* Wide masks scroll inside their column; touch-action keeps drags painting. */
 .mask-grid {
   display: grid;
   grid-template-columns: repeat(var(--cols, 1), var(--cell));
@@ -201,13 +196,22 @@ h3 {
   background: var(--panel);
 }
 
-.errors {
+.errors,
+.warnings {
   margin: 8px 0 0;
   padding-left: 1.2em;
+}
+
+.errors {
   color: var(--error);
 }
 
-.errors:empty {
+.warnings {
+  color: var(--warning);
+}
+
+.errors:empty,
+.warnings:empty {
   display: none;
 }
 

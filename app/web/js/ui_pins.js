@@ -19,6 +19,7 @@ export const MAX_PIN_CHOICES = 200;
  *   placeCoords?: HTMLButtonElement,
  *   message: HTMLElement, list: HTMLElement}} PinElements
  * @typedef {{armPick: (chosen: (row: number, col: number) => void) => void,
+ *   cancelPick?: () => void,
  *   onChange: (pins: Pin[]) => void,
  *   hasGrid?: () => boolean}} PinHandlers
  */
@@ -71,6 +72,7 @@ export function mountPins(doc, els, handlers) {
   /** Add a pin of `answer`, placed or bare, reporting a refusal. */
   function add(answer, place) {
     placing = false;
+    handlers.cancelPick?.();
     try {
       pins = addPin(pins, answer, place);
     } catch (error) {
@@ -145,6 +147,8 @@ export function mountPins(doc, els, handlers) {
         remove.textContent = "Remove";
         remove.setAttribute("aria-label", `Remove ${pin.answer}`);
         remove.addEventListener("click", () => {
+          placing = false;
+          handlers.cancelPick?.();
           pins = removePin(pins, index);
           say("");
           showPins();

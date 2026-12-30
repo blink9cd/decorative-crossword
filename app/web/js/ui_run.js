@@ -45,7 +45,7 @@ const SECONDS_PER_MINUTE = 60;
  *   ask: (action: string, request: object) => Promise<any>,
  *   context: () => RunContext | null, isCurrent: (epoch: number) => boolean,
  *   check: (kind: string) => boolean,
- *   onReply: (kind: string, reply: any) => void,
+ *   onReply: (kind: string, reply: any, round: number) => void,
  *   onFailure: (kind: string, failure: BridgeError) => void,
  *   onBusy: (busy: boolean) => void, clock?: Clock}} RunDeps
  */
@@ -227,7 +227,7 @@ export function mountRuns(doc, els, deps) {
         },
       });
       if (current === made && deps.isCurrent(made.epoch)) {
-        deps.onReply(kind, reply);
+        deps.onReply(kind, reply, context.round);
       }
     } catch (error) {
       if (!(error instanceof BridgeError)) {
@@ -266,6 +266,8 @@ export function mountRuns(doc, els, deps) {
     const answer = await deps.ask("cancel", {});
     if (answer === null && current === made) {
       els.stop.disabled = false;
+      word = "Running";
+      showElapsed();
     }
   }
 

@@ -2,7 +2,7 @@
 // grid editor, and chunked full-report viewer.
 
 import { readChunked } from "./bank_io.js";
-import { isInsideProject, folderName } from "./paths.js";
+import { folderName, isInsideProject, joinProjectPath } from "./paths.js";
 import { addRound, roundFolder, roundNumbers } from "./rounds.js";
 import {
   mountGridEditor,
@@ -27,6 +27,15 @@ function isEditableList(folder, path) {
  */
 export function mountRunExtras(doc, ctx) {
   const byId = (id) => /** @type {any} */ (doc.getElementById(id));
+  let listRequest = 0;
+  let gridRequest = 0;
+
+  async function confirmDiscardList() {
+    return (
+      ctx.confirm === undefined ||
+      (await ctx.confirm("Discard unsaved edits to this list?", "Discard"))
+    );
+  }
 
   const listEditor = mountListEditor(
     doc,
@@ -41,7 +50,7 @@ export function mountRunExtras(doc, ctx) {
       close: byId("list-editor-close"),
     },
     {
-      async onSave(req) {
+      async onSave(req, saveToken) {
         const epoch = ctx.epoch();
         const reply = await ctx.ask("save-list", {
           folder: ctx.state.folder,
@@ -53,12 +62,26 @@ export function mountRunExtras(doc, ctx) {
           return false;
         }
         if (reply.exit !== 0) {
-          listEditor.showError(reply.report.trim());
+          listEditor.showError(reply.report.trim(), saveToken);
           return false;
         }
         ctx.applyListPath(req.section, req.key, reply.result.path);
+        if (!listEditor.isCurrent(saveToken)) {
+          return false;
+        }
         ctx.say(`Saved ${reply.result.path}.`);
+        listRequest += 1;
         return true;
+      },
+      async onClose() {
+        if (listEditor.isDirty()) {
+          const epoch = ctx.epoch();
+          if (!(await confirmDiscardList()) || epoch !== ctx.epoch()) {
+            return;
+          }
+        }
+        listRequest += 1;
+        listEditor.close();
       },
     },
   );
@@ -74,7 +97,7 @@ export function mountRunExtras(doc, ctx) {
       close: byId("grid-editor-close"),
     },
     {
-      async onSave(round, rows, sha256) {
+      async onSave(round, rows, sha256, saveToken) {
         const epoch = ctx.epoch();
         const reply = await ctx.ask("save-grid", {
           folder: ctx.state.folder,
@@ -86,16 +109,22 @@ export function mountRunExtras(doc, ctx) {
           return false;
         }
         if (reply.exit !== 0) {
-          gridEditor.showError(reply.report.trim());
+          gridEditor.showError(reply.report.trim(), saveToken);
           return false;
         }
         const nextRound = reply.result.round;
         ctx.state.rounds = addRound(ctx.state.rounds, nextRound);
+        if (!gridEditor.isCurrent(saveToken)) {
+          ctx.refresh();
+          return false;
+        }
         ctx.commit({ current_round: nextRound });
         ctx.onSavedGrid(reply, nextRound);
         ctx.say(`Saved edited source grid as round ${nextRound}.`);
+        gridRequest += 1;
         return true;
       },
+      onClose: closeGrid,
     },
   );
 
@@ -129,18 +158,36 @@ export function mountRunExtras(doc, ctx) {
           return null;
         }
         if (reply.exit !== 0) {
-          ctx.say(reply.report.trim());
-          return null;
+          return { error: reply.report.trim() };
         }
         return reply.result;
       },
+      onError: (message) => ctx.say(message),
     },
   );
+
+  /** Open a new project-local plain-text list, confirming if a dirty draft is open. */
+  async function newList(section, key, suggestedPath) {
+    if (listEditor.isDirty()) {
+      const epoch = ctx.epoch();
+      if (!(await confirmDiscardList()) || epoch !== ctx.epoch()) {
+        return;
+      }
+    }
+    listRequest += 1;
+    listEditor.openNew(section, key, suggestedPath);
+  }
 
   /** Open an existing project-local plain-text list for editing. */
   async function editList(section, key, current) {
     if (ctx.state.folder === null) {
       return;
+    }
+    const epoch = ctx.epoch();
+    if (listEditor.isDirty()) {
+      if (!(await confirmDiscardList()) || epoch !== ctx.epoch()) {
+        return;
+      }
     }
     const candidates = Array.isArray(current)
       ? current
@@ -154,12 +201,13 @@ export function mountRunExtras(doc, ctx) {
       );
       return;
     }
-    const epoch = ctx.epoch();
+    listRequest += 1;
+    const req = listRequest;
     const outcome = await readChunked(
       ctx.ask,
       "read-list",
       { folder: ctx.state.folder, path: target },
-      () => epoch !== ctx.epoch(),
+      () => epoch !== ctx.epoch() || req !== listRequest,
     );
     if (outcome === null) {
       return;
@@ -171,17 +219,25 @@ export function mountRunExtras(doc, ctx) {
     listEditor.openExisting(section, key, outcome.result.path, outcome.text);
   }
 
+  /** Close the source grid editor and supersede any in-flight `read-grid`. */
+  function closeGrid() {
+    gridRequest += 1;
+    gridEditor.close();
+  }
+
   /** Open the source grid editor for `round`. */
   async function editGrid(round) {
     if (ctx.state.folder === null || round === 0) {
       return;
     }
     const epoch = ctx.epoch();
+    gridRequest += 1;
+    const req = gridRequest;
     const reply = await ctx.ask("read-grid", {
       folder: ctx.state.folder,
       round,
     });
-    if (reply === null || epoch !== ctx.epoch()) {
+    if (reply === null || epoch !== ctx.epoch() || req !== gridRequest) {
       return;
     }
     if (reply.exit !== 0) {
@@ -208,7 +264,7 @@ export function mountRunExtras(doc, ctx) {
       return;
     }
     const reply = await ctx.ask("save-file", {
-      source: `${ctx.state.folder}/${svgPath}`,
+      source: joinProjectPath(ctx.state.folder, svgPath),
       suggested_name: `${folderName(ctx.state.folder)} round ${round}.svg`,
     });
     if (reply !== null && reply.path !== null) {
@@ -223,7 +279,10 @@ export function mountRunExtras(doc, ctx) {
       return;
     }
     const reply = await ctx.ask("save-file", {
-      source: `${ctx.state.folder}/${roundFolder(round)}/grid_source.json`,
+      source: joinProjectPath(
+        ctx.state.folder,
+        `${roundFolder(round)}/grid_source.json`,
+      ),
       suggested_name: `${folderName(ctx.state.folder)} round ${round}.json`,
     });
     if (reply !== null && reply.path !== null) {
@@ -237,7 +296,7 @@ export function mountRunExtras(doc, ctx) {
       return;
     }
     await ctx.ask("reveal", {
-      path: `${ctx.state.folder}/${roundFolder(round)}`,
+      path: joinProjectPath(ctx.state.folder, roundFolder(round)),
     });
   }
 
@@ -271,22 +330,30 @@ export function mountRunExtras(doc, ctx) {
     ctx.state.rounds = roundNumbers(reply.result.rounds);
     ctx.commit({ current_round: reply.result.current_round });
     ctx.onDeletedRound();
-    ctx.say(`Deleted round ${round}.`);
+    const warnings = Array.isArray(reply.warnings) ? reply.warnings : [];
+    ctx.say([`Deleted round ${round}.`, ...warnings].join(" "));
   }
 
   return {
     listEditor,
     gridEditor,
     reportViewer,
+    newList,
     editList,
     editGrid,
+    closeGrid,
     exportSvg,
     exportGridJson,
     revealRound,
     deleteRound,
+    dirtyList: () => listEditor.isDirty(),
+    async confirmLeave() {
+      return !listEditor.isDirty() || (await confirmDiscardList());
+    },
     closeAll() {
+      listRequest += 1;
       listEditor.close();
-      gridEditor.close();
+      closeGrid();
       reportViewer.close();
     },
   };

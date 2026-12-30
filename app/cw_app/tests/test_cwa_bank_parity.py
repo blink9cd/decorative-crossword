@@ -415,6 +415,24 @@ class TestRepairBank(fx.FolderCase):
             2,
         )
 
+    def test_copy_bank_refuses_target_through_symlink_directory(self) -> None:
+        folder = self.project()
+        external = self.root / "ext.json"
+        external.write_text(json.dumps(_PRIMARY), encoding="utf-8", newline="\n")
+        real_dir = folder / "real_sub"
+        real_dir.mkdir()
+        (folder / "link_sub").symlink_to(real_dir, target_is_directory=True)
+        with self.assertRaisesRegex(cwa_errors.RequestError, "link"):
+            actions.copy_bank(
+                _request(
+                    "copy-bank",
+                    folder=folder,
+                    bank=str(external),
+                    target="link_sub/copied.json",
+                )
+            )
+        self.assertEqual(list(real_dir.iterdir()), [])
+
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point
     unittest.main()

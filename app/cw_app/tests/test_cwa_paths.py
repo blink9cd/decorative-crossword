@@ -152,5 +152,46 @@ class TestIsLink(fx.FolderCase):
         self.assertTrue(cwa_paths.is_link(link))
 
 
+class TestHasLinkComponent(fx.FolderCase):
+    """`has_link_component` catches internal and non-lexical external symlink ancestors."""
+
+    def test_external_symlink_into_folder_is_detected(self) -> None:
+        folder = self.project()
+        sub = folder / "lists"
+        sub.mkdir()
+        (sub / "words.txt").write_text("ALPHA\n", encoding="utf-8", newline="\n")
+
+        ext_root_link = self.root / "ext_root_link"
+        ext_root_link.symlink_to(folder, target_is_directory=True)
+        self.assertTrue(
+            cwa_paths.has_link_component(folder, ext_root_link / "lists" / "words.txt")
+        )
+
+        ext_sub_link = self.root / "ext_sub_link"
+        ext_sub_link.symlink_to(sub, target_is_directory=True)
+        self.assertTrue(
+            cwa_paths.has_link_component(folder, ext_sub_link / "words.txt")
+        )
+
+        outside_leaf = self.root / "leaf_link.txt"
+        outside_leaf.symlink_to(sub / "words.txt")
+        self.assertTrue(cwa_paths.has_link_component(folder, outside_leaf))
+
+    def test_external_symlink_outside_folder_and_oserror_fail_closed(self) -> None:
+        folder = self.project()
+        other_dir = self.root / "other_dir"
+        other_dir.mkdir()
+        (other_dir / "note.txt").write_text("X\n", encoding="utf-8", newline="\n")
+        ext_other_link = self.root / "ext_other_link"
+        ext_other_link.symlink_to(other_dir, target_is_directory=True)
+        self.assertFalse(
+            cwa_paths.has_link_component(folder, ext_other_link / "note.txt")
+        )
+        with mock.patch.object(Path, "resolve", side_effect=OSError("loop")):
+            self.assertTrue(
+                cwa_paths.has_link_component(folder, ext_other_link / "note.txt")
+            )
+
+
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point
     unittest.main()

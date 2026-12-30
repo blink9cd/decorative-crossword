@@ -406,3 +406,23 @@ test("cutting a too-big mask to size draws it and shows the backend's list again
   assert.equal(doc.querySelectorAll("#mask-grid button").length, 75);
   assert.deepEqual(problems(doc), ["line 1: stale"]);
 });
+
+test("out-of-range Rows or Columns shows an inline error and valid input clears it", () => {
+  const { win, doc, els } = editor(["..", ".."]);
+  els.rows.value = "99";
+  els.rows.dispatchEvent(new win.Event("change"));
+  assert.deepEqual(problems(doc), [
+    `Rows and columns must be whole numbers from 1 to ${MAX_SIDE}.`,
+  ]);
+  els.rows.value = "3";
+  els.rows.dispatchEvent(new win.Event("change"));
+  assert.deepEqual(problems(doc), []);
+  els.cols.value = "0";
+  els.cols.dispatchEvent(new win.Event("change"));
+  assert.deepEqual(problems(doc), [
+    `Rows and columns must be whole numbers from 1 to ${MAX_SIDE}.`,
+  ]);
+  els.cols.value = "2";
+  els.cols.dispatchEvent(new win.Event("change"));
+  assert.deepEqual(problems(doc), []);
+});

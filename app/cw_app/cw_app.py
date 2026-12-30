@@ -9,8 +9,8 @@ stdout, only when it could not answer: an unreadable or malformed request, or
 an action it has no handler for.
 
 The crossword itself is imported, not run as a child: its modules live in the
-`src/` at this repository's root, two levels above this file, beside the entry
-point, so the tool keeps working wherever the repository is moved.
+`src/` at this repository's root, two folders above this file's folder, beside
+the entry point, so the tool keeps working wherever the repository is moved.
 """
 
 from __future__ import annotations
@@ -24,12 +24,12 @@ _ENTRY_POINT = "decorative_crossword.py"
 
 
 def find_project(start: Path) -> Path:
-    """The root, two levels above `start`, which must hold the crossword's entry point.
+    """The root, three levels above `start` (two folders above `app/cw_app/`).
 
-    Only that one folder is looked at, never the folders above it, so a crossword
-    planted above the repository is never imported. Raises SystemExit naming the
-    file when the root lacks it: the backend cannot run without the crossword it
-    drives.
+    That folder must hold the crossword's entry point. Only that one folder is
+    looked at, never the folders above it, so a crossword planted above the
+    repository is never imported. Raises SystemExit naming the file when the
+    root lacks it: the backend cannot run without the crossword it drives.
     """
     folder = start.parents[2]
     if not (folder / _ENTRY_POINT).is_file():
@@ -61,9 +61,9 @@ _TOOL_NAME = Path(__file__).name
 
 _EPILOG = """\
 Prerequisites: Python 3.12 or later, and this file at app/cw_app/ in the repository
-(it imports the crossword's src/ from the project root, two folders above this file,
-which must hold decorative_crossword.py). Every write lands inside the project folder
-the request names. Exit 0: one JSON envelope on stdout. Exit 2: the request could not be
+(it imports the crossword's src/ from the project root, two folders above this
+file's folder, which must hold decorative_crossword.py). Every write lands inside
+the project folder the request names. Exit 0: one JSON envelope on stdout. Exit 2: the request could not be
 answered, with one line on stderr."""
 
 

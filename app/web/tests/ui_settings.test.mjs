@@ -276,3 +276,29 @@ test("applyListPath deduplicates normalized equivalent paths", () => {
     "lists/b.txt",
   ]);
 });
+
+test("applyListPath deduplicates backslash, case, and project-absolute variants on Windows", () => {
+  const page = panel();
+  change(page, "gaps", "words", "Lists\\A.txt\n");
+  page.api.applyListPath("gaps", "words", "lists/a.txt", true);
+  assert.deepEqual(page.changes.at(-1)[1].words, ["Lists\\A.txt"]);
+  page.api.applyListPath(
+    "gaps",
+    "words",
+    "C:\\Work\\Proj\\lists\\a.txt",
+    true,
+    "C:\\Work\\Proj",
+  );
+  assert.deepEqual(page.changes.at(-1)[1].words, ["Lists\\A.txt"]);
+  page.api.applyListPath("gaps", "words", "lists/a.txt", false);
+  assert.deepEqual(page.changes.at(-1)[1].words, [
+    "Lists\\A.txt",
+    "lists/a.txt",
+  ]);
+  page.api.applyListPath("gaps", "words", "lists/A.txt", false);
+  assert.deepEqual(page.changes.at(-1)[1].words, [
+    "Lists\\A.txt",
+    "lists/a.txt",
+    "lists/A.txt",
+  ]);
+});

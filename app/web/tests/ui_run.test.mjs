@@ -252,6 +252,7 @@ test("a cancel the shell refuses leaves Stop pressable", async () => {
   page.runs.stop();
   await settle();
   assert.equal(page.els.stop.disabled, false);
+  assert.match(page.els.elapsed.textContent, /^Running /);
   held.resolve({});
   await settle();
   // With nothing running, Stop does nothing.

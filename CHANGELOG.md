@@ -2,6 +2,24 @@
 
 Notable changes to this project, newest first.
 
+## 0.3.2 - 2026-12-29
+
+### Fixed
+
+- `app`: `reset-session` now preserves a valid `shape.txt` in the reset session (or backs
+  up a malformed `shape.txt` to `shape.txt.bak` instead of deleting it).
+- `app`: disarmed stale mask cell-pick mode when pin placement is overridden by Pin
+  anywhere, Pin at cell, or Remove; added save busy guards and generation tokens to the
+  list editor, grid editor, and report viewer; added unsaved-draft confirmation to the
+  list editor; and fixed elapsed timer reset on failed cancel, UTF-16 surrogate pair
+  handling in the grid editor, double-slash absolute path detection, out-of-range mask
+  size feedback, distinct warning styling, and project-switching re-entrancy and epoch
+  guards.
+- `app`: hardened backend checks to use `os.path.lexists` for session/shape detection,
+  enforce `_MAX_META_BYTES` before writing chunked bank staging data, block `.reports/`
+  as a bank target, read draft SVGs through verified bounded open, refuse `command-line`
+  in `fill-again` mode without a source, and align symlink and command-line documentation.
+
 ## 0.3.1 - 2026-12-26
 
 ### Fixed

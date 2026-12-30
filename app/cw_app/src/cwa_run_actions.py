@@ -22,6 +22,7 @@ has problems before running, since `shape.txt` would not hold it.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
@@ -32,6 +33,7 @@ import cw_excluded_terms
 import cw_gaps
 import cw_gaps_command
 import cw_grid_document
+import cw_input
 import cw_read_commands
 import cw_report_remedy
 import cw_search
@@ -141,11 +143,17 @@ def _saved(folder: Path, session: cwa_schema.Session) -> Answer | None:
 
 def _save_drawn_svg(folder: Path, kind: str, draft_svg: Path) -> str | None:
     """Persist `draft_svg` inside `.reports/` when it exists; returns relative path or None."""
-    if not draft_svg.is_file():
+    try:
+        raw, st_size = cwa_paths.read_verified_bytes(
+            draft_svg, cw_input.MAX_INPUT_BYTES
+        )
+    except (OSError, cwa_errors.RequestError):
+        return None
+    if st_size > cw_input.MAX_INPUT_BYTES or len(raw) > cw_input.MAX_INPUT_BYTES:
         return None
     try:
-        text = draft_svg.read_text(encoding="utf-8")
-    except OSError:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
         return None
     return cwa_file_actions.persist_svg(folder, kind, text)
 
@@ -181,44 +189,12 @@ def _fill_remedies(
             src = cwa_paths.read_path(folder, source_path)
         if src is not None:
             document = cw_grid_document.load_document(src)
-            merged = cw_source.start_from(document, merged, dropped, terms).bank
+            merged = cw_source.start_from(
+                replace(document, rows=config.start), merged, dropped, terms
+            ).bank
         return cw_report_remedy.gui_remedy_lines(outcome, merged, config), ()
     except (OSError, ValueError) as exc:
         return [], (f"could not build remedy suggestions: {exc}",)
-
-
-def _fit_answer(
-    action: str,
-    exit_code: int,
-    report: str,
-    result: dict[str, object],
-    warnings: tuple[str, ...],
-    *,
-    svg_omitted: bool = False,
-) -> Answer:
-    """Verify `action`'s reply fits `MAX_REPLY_BYTES`, omitting inline SVG if needed."""
-    if svg_omitted:
-        result["svg_omitted"] = True
-    bounded = cwa_envelope.bounded_warnings(warnings)
-    answer = Answer(exit=exit_code, report=report, result=result, warnings=bounded)
-    try:
-        answer.render(action)
-    except cwa_envelope.ReplyTooLargeError as exc:
-        if result.get("svg") is None:
-            raise cwa_errors.RequestError(str(exc)) from exc
-        result["svg"] = None
-        result["svg_omitted"] = True
-        omitted_warnings = cwa_envelope.bounded_warnings(
-            (cwa_envelope.SVG_OMITTED_WARNING, *bounded)
-        )
-        answer = Answer(
-            exit=exit_code, report=report, result=result, warnings=omitted_warnings
-        )
-        try:
-            answer.render(action)
-        except cwa_envelope.ReplyTooLargeError as second_exc:
-            raise cwa_errors.RequestError(str(second_exc)) from second_exc
-    return answer
 
 
 def fill(request: cwa_request.Request) -> Answer:
@@ -282,7 +258,7 @@ def fill(request: cwa_request.Request) -> Answer:
         result["remedies"] = remedies
         report, report_warnings = cwa_envelope.bounded_report(captured.stdout)
         result["report_truncated"] = bool(report_warnings)
-        answer = _fit_answer(
+        answer = cwa_envelope.fit_answer(
             "fill",
             captured.exit,
             report,
@@ -308,6 +284,8 @@ def _read_round(
     with cwa_rounds.draft(folder) as draft:
         argv = build(session, folder, round_number=number, out=draft / _DRAWN)
         captured = cwa_cli_run.run_captured(folder, argv, runner)
+        if captured.exit == EXIT_REFUSED:
+            return captured, None, None, ()
         svg, svg_warnings = read_svg(draft / _DRAWN)
         svg_path = _save_drawn_svg(folder, kind, draft / _DRAWN)
         return captured, svg, svg_path, svg_warnings
@@ -342,7 +320,7 @@ def gaps(request: cwa_request.Request) -> Answer:
     report_path = cwa_file_actions.persist_report(folder, "gaps", captured.stdout)
     report, report_warnings = cwa_envelope.bounded_report(captured.stdout)
     extra_warnings = (mask_warning,) if mask_warning is not None else ()
-    return _fit_answer(
+    return cwa_envelope.fit_answer(
         "gaps",
         captured.exit,
         report,
@@ -380,7 +358,7 @@ def shade(request: cwa_request.Request) -> Answer:
     )
     report_path = cwa_file_actions.persist_report(folder, "shade", captured.stdout)
     report, report_warnings = cwa_envelope.bounded_report(captured.stdout)
-    return _fit_answer(
+    return cwa_envelope.fit_answer(
         "shade",
         captured.exit,
         report,
@@ -412,7 +390,7 @@ def preview(request: cwa_request.Request) -> Answer:
         return _refusal(captured)
     report_path = cwa_file_actions.persist_report(folder, "preview", captured.stdout)
     report, report_warnings = cwa_envelope.bounded_report(captured.stdout)
-    return _fit_answer(
+    return cwa_envelope.fit_answer(
         "preview",
         captured.exit,
         report,

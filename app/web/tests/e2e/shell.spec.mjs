@@ -22,7 +22,7 @@ test("a burst of changes saves once, with the last state", async ({ page }) => {
   expect(saves[0].request.folder).toBe("/mock/Sample");
   expect(saves[0].request.session.mask[1]).toBe("XXXX......X");
   await cell(page, 1, 4).click();
-  expect(await settledSaves(page)).toHaveLength(2);
+  expect(await settledSaves(page, 2)).toHaveLength(2);
 });
 
 test("a new project starts empty and takes a size", async ({ page }) => {

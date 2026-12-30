@@ -144,11 +144,55 @@ class TestGridProjectRequestRunSessionEdges(fx.FolderCase):
             )
         self.assertTrue(any("exit 1" in w for w in silent.warnings))
 
+        # Non-ASCII SVG within SVG_BUDGET whose ASCII-escaped envelope exceeds MAX_REPLY_BYTES.
+        non_ascii_svg = "<svg>" + ("\u00e9" * (200 * 1024)) + "</svg>"
+        self.assertLessEqual(
+            len(non_ascii_svg.encode("utf-8")), cwa_envelope.SVG_BUDGET
+        )
+        before_rounds = cwa_session.round_numbers(folder)
+
+        def write_non_ascii_svg(
+            proj: Path, argv: list[str], _runner: object
+        ) -> cwa_cli_run.Captured:
+            out_idx = argv.index("--out") + 1
+            (proj / argv[out_idx]).write_text(
+                non_ascii_svg, encoding="utf-8", newline="\n"
+            )
+            return cwa_cli_run.Captured(exit=0, stdout="", stderr="")
+
+        with mock.patch.object(
+            cwa_cli_run, "run_captured", side_effect=write_non_ascii_svg
+        ):
+            fitted = grid_actions.save_grid(
+                _request("save-grid", folder=folder, round=1, rows=doc["rows"])
+            )
+        self.assertEqual(fitted.exit, 0)
+        self.assertIsNone(fitted.result["svg"])
+        self.assertTrue(fitted.result["svg_omitted"])
+        self.assertIn(cwa_envelope.SVG_OMITTED_WARNING, fitted.warnings)
+        self.assertEqual(len(cwa_session.round_numbers(folder)), len(before_rounds) + 1)
+        self.assertLessEqual(
+            len(fitted.render("save-grid")) + 1, cwa_envelope.MAX_REPLY_BYTES
+        )
+
         out_of_range = grid_actions.delete_round(
             _request("delete-round", folder=folder, round=cwa_session.ROUND_LIMIT)
         )
         self.assertEqual(out_of_range.exit, 2)
         self.assertIn("outside the valid range", out_of_range.report)
+
+        real_is_dir = Path.is_dir
+
+        def fail_round_dir(self_path: Path) -> bool:
+            if self_path.name == "002":
+                raise OSError("stat failed")
+            return real_is_dir(self_path)
+
+        with (
+            mock.patch.object(Path, "is_dir", fail_round_dir),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not inspect"),
+        ):
+            grid_actions.delete_round(_request("delete-round", folder=folder, round=2))
 
         with (
             mock.patch.object(shutil, "rmtree", side_effect=OSError("locked")),
@@ -161,8 +205,24 @@ class TestGridProjectRequestRunSessionEdges(fx.FolderCase):
             _request("delete-round", folder=folder, round=2)
         )
         self.assertEqual(kept.result["current_round"], 1)
+        with mock.patch.object(
+            cwa_session,
+            "save_session",
+            side_effect=cwa_errors.RequestError("too large"),
+        ):
+            save_failed = grid_actions.delete_round(
+                _request("delete-round", folder=folder, round=1)
+            )
+        self.assertEqual(save_failed.exit, 0)
+        self.assertEqual(
+            save_failed.result["current_round"],
+            max(cwa_session.round_numbers(folder)),
+        )
+        self.assertTrue(
+            any("current_round" in w and "too large" in w for w in save_failed.warnings)
+        )
         (folder / "session.json").write_text("{", encoding="utf-8", newline="\n")
-        grid_actions.delete_round(_request("delete-round", folder=folder, round=1))
+        grid_actions.delete_round(_request("delete-round", folder=folder, round=3))
 
         (folder / "session.json.bak").write_text("old", encoding="utf-8", newline="\n")
         self.assertEqual(grid_actions._unique_backup_name(folder), "session.json.bak-2")
@@ -193,11 +253,129 @@ class TestGridProjectRequestRunSessionEdges(fx.FolderCase):
         grid_actions.delete_round(_request("delete-round", folder=adopted, round=1))
         no_sess = grid_actions.reset_session(_request("reset-session", folder=adopted))
         self.assertIsNone(no_sess.result["backup"])
+        self.assertIsNone(no_sess.result["shape_backup"])
+        self.assertTrue((adopted / "shape.txt").is_file())
+        self.assertEqual(
+            (adopted / "shape.txt").read_text(encoding="utf-8"), "X.\n..\n"
+        )
+        no_sess_session = no_sess.result["session"]
+        assert isinstance(no_sess_session, dict)
+        self.assertEqual(no_sess_session["mask"], ["X.", ".."])
+
+        bad_shape = self.project("bad-shape")
+        (bad_shape / "shape.txt").write_text("X.\nX\n", encoding="utf-8", newline="\n")
+        reset_bad = grid_actions.reset_session(
+            _request("reset-session", folder=bad_shape)
+        )
+        self.assertEqual(reset_bad.result["shape_backup"], "shape.txt.bak")
+        self.assertIn("shape.txt.bak", reset_bad.report)
+        self.assertEqual(
+            (bad_shape / "shape.txt.bak").read_text(encoding="utf-8"), "X.\nX\n"
+        )
+        self.assertFalse((bad_shape / "shape.txt").exists())
+
+        bin_shape = self.project("bin-shape")
+        (bin_shape / "shape.txt").write_bytes(b"\xff\xfe")
+        reset_bin = grid_actions.reset_session(
+            _request("reset-session", folder=bin_shape)
+        )
+        self.assertEqual(reset_bin.result["shape_backup"], "shape.txt.bak")
+        self.assertEqual((bin_shape / "shape.txt.bak").read_bytes(), b"\xff\xfe")
+
+        (bin_shape / "session.json").unlink()
+        (bin_shape / "shape.txt").write_text("X.\n", encoding="utf-8", newline="\n")
+        with (
+            mock.patch.object(
+                cwa_paths, "read_verified_bytes", side_effect=OSError("shape io")
+            ),
+            self.assertRaisesRegex(cwa_errors.RequestError, "shape io"),
+        ):
+            grid_actions.reset_session(_request("reset-session", folder=bin_shape))
+        with (
+            mock.patch.object(cw_input, "MAX_INPUT_BYTES", 0),
+            self.assertRaisesRegex(cwa_errors.RequestError, "maximum size"),
+        ):
+            grid_actions.reset_session(_request("reset-session", folder=bin_shape))
+        (bin_shape / "shape.txt").unlink()
+        (bin_shape / "shape.txt").symlink_to(self.root / "missing-shape.txt")
+        link_shape = grid_actions.reset_session(
+            _request("reset-session", folder=bin_shape)
+        )
+        self.assertIsNone(link_shape.result["shape_backup"])
+
+        svg_dir = self.project("svg-dir")
+        draft_svg = svg_dir / "draft.svg"
+        draft_svg.write_bytes(b"\xff\xfe")
+        self.assertIsNone(run._save_drawn_svg(svg_dir, "gaps", draft_svg))
+        draft_svg.write_text("<svg/>", encoding="utf-8", newline="\n")
+        with mock.patch.object(cw_input, "MAX_INPUT_BYTES", 2):
+            self.assertIsNone(run._save_drawn_svg(svg_dir, "gaps", draft_svg))
 
     def test_project_request_run_and_session_edges(self) -> None:
         folder = self.sample_project()
         session = fx.fast_session()
         run.fill(fx.run_request("fill", folder, session))
+
+        with mock.patch.object(Path, "exists", side_effect=OSError("stat failed")):
+            refused_new = actions.new_project(_request("new-project", folder=folder))
+        self.assertEqual(refused_new.exit, 2)
+        self.assertIn("could not inspect", refused_new.report)
+
+        stat_folder = self.project("stat-bank")
+        (stat_folder / "dup.json").write_text("{}", encoding="utf-8", newline="\n")
+        with (
+            mock.patch.object(Path, "is_file", side_effect=OSError("stat failed")),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not inspect"),
+        ):
+            actions.save_bank(
+                _request("save-bank", folder=stat_folder, bank="dup.json", text="{}")
+            )
+        with (
+            mock.patch.object(Path, "exists", side_effect=OSError("stat failed")),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not inspect"),
+        ):
+            actions.import_words(
+                _request(
+                    "import-words",
+                    folder=stat_folder,
+                    bank="new.json",
+                    words_text="VEGA\n",
+                    create=True,
+                )
+            )
+        real_is_dir = Path.is_dir
+
+        def fail_parent_dir(self_path: Path) -> bool:
+            if self_path.name == "sub":
+                raise OSError("stat failed")
+            return real_is_dir(self_path)
+
+        with (
+            mock.patch.object(Path, "is_dir", fail_parent_dir),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not inspect"),
+        ):
+            actions.import_words(
+                _request(
+                    "import-words",
+                    folder=stat_folder,
+                    bank="sub/new.json",
+                    words_text="VEGA\n",
+                    create=True,
+                )
+            )
+        with (
+            mock.patch.object(Path, "is_file", side_effect=OSError("stat failed")),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not inspect"),
+        ):
+            actions.import_words(
+                _request(
+                    "import-words",
+                    folder=stat_folder,
+                    bank="dup.json",
+                    words_text="VEGA\n",
+                    create=False,
+                )
+            )
 
         adopted = self.project()
         (adopted / "shape.txt").write_text("X.\n", encoding="utf-8", newline="\n")
@@ -276,7 +454,9 @@ class TestGridProjectRequestRunSessionEdges(fx.FolderCase):
 
         svg_file = folder / "tmp.svg"
         svg_file.write_text("<svg/>", encoding="utf-8", newline="\n")
-        with mock.patch.object(Path, "read_text", side_effect=OSError("no read")):
+        with mock.patch.object(
+            cwa_paths, "read_verified_bytes", side_effect=OSError("no read")
+        ):
             self.assertIsNone(run._save_drawn_svg(folder, "gaps", svg_file))
         terms = folder / "terms.txt"
         terms.write_text("ZZZ\n", encoding="utf-8", newline="\n")

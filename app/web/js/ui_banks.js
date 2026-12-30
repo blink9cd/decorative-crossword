@@ -30,7 +30,7 @@ export const ANSWER_PAGE_SIZE = 200;
  * @typedef {{canEdit: (path: string) => boolean, onAdd: () => void,
  *   onChange: (banks: string[]) => void, onEdit: (path: string) => void,
  *   onCopy?: (path: string) => void,
- *   onSave: (path: string, text: string) => void,
+ *   onSave: (path: string, text: string, token?: number) => void,
  *   onClose?: () => void,
  *   onAnswerPage: (offset: number) => void,
  *   normalizePath?: (path: string) => string}} BankHandlers
@@ -118,20 +118,25 @@ export function mountBanks(doc, els, handlers) {
   /** @type {string | null} */
   let activePath = null;
   let savedText = "";
+  let saving = false;
+  let saveToken = 0;
   /** @type {"\r\n" | "\r" | "\n"} */
   let lineEnding = "\n";
   /** @type {number[]} */
   let pageHistory = [0];
   let nextOffset = 0;
   const normalize = handlers.normalizePath ?? normalizeRelPath;
+  const isCurrentSave = (token) => token === undefined || token === saveToken;
 
   function syncDirty() {
     const dirty = els.editorText.value !== savedText;
-    els.save.disabled = !dirty;
+    els.save.disabled = saving || !dirty;
     els.revert.disabled = !dirty;
   }
 
   function closeEditor() {
+    saveToken += 1;
+    saving = false;
     activePath = null;
     savedText = "";
     lineEnding = "\n";
@@ -148,10 +153,14 @@ export function mountBanks(doc, els, handlers) {
     syncDirty();
   });
   els.save.addEventListener("click", () => {
-    if (activePath !== null) {
+    if (activePath !== null && !saving) {
+      saveToken += 1;
+      saving = true;
+      syncDirty();
       handlers.onSave(
         activePath,
         applyLineEnding(els.editorText.value, lineEnding),
+        saveToken,
       );
     }
   });
@@ -225,6 +234,8 @@ export function mountBanks(doc, els, handlers) {
     },
     /** Open the inline editor on `path` holding `text`. @param {string} path @param {string} text */
     openEditor(path, text) {
+      saveToken += 1;
+      saving = false;
       activePath = path;
       lineEnding = detectLineEnding(text);
       els.editorLabel.textContent = `Editing ${path}`;
@@ -239,9 +250,15 @@ export function mountBanks(doc, els, handlers) {
      * Record `text` as the newly saved copy of `path` when it is still open.
      * @param {string} path
      * @param {string} text
+     * @param {number} [token]
      */
-    markSaved(path, text) {
+    markSaved(path, text, token) {
+      if (!isCurrentSave(token)) {
+        return;
+      }
+      saving = false;
       if (activePath !== path) {
+        syncDirty();
         return;
       }
       const normalized = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
@@ -257,8 +274,14 @@ export function mountBanks(doc, els, handlers) {
      * @param {string} path
      * @param {string} text
      * @param {string} message
+     * @param {number} [token]
      */
-    showEditError(path, text, message) {
+    showEditError(path, text, message, token) {
+      if (!isCurrentSave(token)) {
+        return;
+      }
+      saving = false;
+      syncDirty();
       if (
         activePath !== path ||
         applyLineEnding(els.editorText.value, lineEnding) !== text
@@ -267,6 +290,15 @@ export function mountBanks(doc, els, handlers) {
       }
       els.editorError.textContent = message;
     },
+    /** Clear the in-flight save guard when a save finishes without a reply. @param {number} [token] */
+    cancelSave(token) {
+      if (isCurrentSave(token)) {
+        saving = false;
+        syncDirty();
+      }
+    },
+    /** Whether `token` still matches the editor's active save session. @param {number} [token] */
+    isCurrentSave,
     closeEditor,
     /** Close the inline editor only when it is currently showing `path`. @param {string} path */
     closeEditorIf(path) {

@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cwa_fixtures as fx  # noqa: E402 - bootstraps every import below
 
 import cw_input  # noqa: E402 - on sys.path once the fixtures are imported
+import cwa_bank_stage  # noqa: E402 - same bootstrap
 import cwa_envelope  # noqa: E402 - same bootstrap
 import cwa_errors  # noqa: E402 - same bootstrap
 import cwa_project_actions as actions  # noqa: E402 - same bootstrap
@@ -354,6 +355,28 @@ class TestChunkedBankIO(fx.FolderCase):
                         done=False,
                     )
                 )
+
+    def test_refuses_oversize_stage_metadata_before_writing_data(self) -> None:
+        folder = self.project()
+        target = folder / "bank.json"
+        target.write_text(_VALID_BANK, encoding="utf-8", newline="\n")
+        with (
+            mock.patch.object(cwa_bank_stage, "_MAX_META_BYTES", 4),
+            self.assertRaisesRegex(cwa_errors.RequestError, "stage metadata"),
+        ):
+            actions.save_bank(
+                _request(
+                    "save-bank",
+                    folder=folder,
+                    bank="bank.json",
+                    text='{"themes":{}',
+                    chunk_id="meta-big",
+                    chunk_index=0,
+                    done=False,
+                )
+            )
+        self.assertFalse((folder / ".bank-save-meta-big.tmp").exists())
+        self.assertFalse((folder / ".bank-save-meta-big.data.tmp").exists())
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

@@ -8,8 +8,9 @@ by the crossword's own `preview` when the grid can be drawn. The root file is
 left where it is, and a folder that already has a round imports nothing, so
 opening it again never imports the grid twice.
 
-The root file is read only when it resolves inside the folder: a link leading
-out of it is not imported, and the folder opens without it. A grid the
+The root file must be a regular file inside the folder: any link or reparse point
+at `grid_source.json` (whether pointing inside or outside the folder) is not
+imported, and the folder opens without it. A grid the
 crossword's `preview` refuses (exit 2) is not imported either; a drawing that
 fails any other way leaves the round without its picture.
 """

@@ -242,7 +242,7 @@ def copy_bank(request: cwa_request.Request) -> Answer:
         dest = _unique_bank_target(folder, source.name)
     else:
         dest = cwa_bank_actions.editable_bank_path(folder, request.target)
-        if cwa_paths.is_link(folder / request.target):
+        if cwa_paths.has_link_component(folder, Path(request.target)):
             raise cwa_errors.RequestError(
                 f"{request.target} is a link, not a bank file"
             )
@@ -287,7 +287,11 @@ def repair_bank(request: cwa_request.Request) -> Answer:
             f"repair mode must be one of {', '.join(sorted(REPAIR_MODES))}"
         )
     path = cwa_bank_actions.editable_bank_path(folder, bank)
-    if not path.is_file():
+    try:
+        is_file = path.is_file()
+    except OSError as exc:
+        raise cwa_errors.RequestError(f"could not inspect {bank}: {exc}") from exc
+    if not is_file:
         raise cwa_errors.RequestError(f"{bank} is not a bank file")
     try:
         raw, st_size = cwa_paths.read_verified_bytes(path, cw_input.MAX_INPUT_BYTES)

@@ -36,6 +36,9 @@ SHAPE_FILE = "shape.txt"
 #: The folder holding one subfolder per round.
 ROUNDS_DIR = "rounds"
 
+#: Hidden folder at the project root holding latest read-action reports and SVGs.
+REPORT_DIR = ".reports"
+
 #: Digits in a round folder's name: `rounds/001`.
 ROUND_DIGITS = 3
 
@@ -141,7 +144,7 @@ def _adopted_session(folder: Path) -> cwa_schema.Session:
 
 def is_adopted(folder: Path) -> bool:
     """Whether opening `folder` adopts it: it has no `session.json` yet."""
-    return not (folder / SESSION_FILE).exists()
+    return not os.path.lexists(folder / SESSION_FILE)
 
 
 #: The grid file a CLI-made folder may hold at its root when unmasked.
@@ -156,7 +159,7 @@ def load_session(folder: Path) -> cwa_schema.Session:
     """
     if not is_adopted(folder):
         return _stored_session(folder)
-    if (folder / SHAPE_FILE).exists():
+    if os.path.lexists(folder / SHAPE_FILE):
         return _adopted_session(folder)
     if os.path.lexists(folder / _ROOT_GRID_FILE):
         return cwa_schema.default_session()
@@ -189,28 +192,45 @@ def session_text(session: cwa_schema.Session) -> str:
     )
 
 
-def save_session(folder: Path, session: cwa_schema.Session) -> list[MaskProblem]:
+def save_session(
+    folder: Path,
+    session: cwa_schema.Session,
+    *,
+    preserve_mask: bool = False,
+) -> list[MaskProblem]:
     """Write `session.json`, and write or remove `shape.txt` when the mask is clear.
 
     The session is always written, so no edit is lost to a bad mask. A mask
     with problems leaves `shape.txt` as it was, and the problems are returned
     for the page to show. An empty mask removes an existing regular `shape.txt`
-    so terminal runs see the unmasked state too.
+    so terminal runs see the unmasked state too. When `preserve_mask` is true,
+    the existing on-disk mask and `shape.txt` are kept untouched while other
+    session edits are saved.
     """
+    if preserve_mask:
+        session = replace(session, mask=load_session(folder).mask)
     problems = mask_problems(session.mask)
-    _write(folder, SESSION_FILE, session_text(session))
-    if session.mask and not problems:
-        _write(folder, SHAPE_FILE, shape_text(session.mask))
-    elif not session.mask:
-        shape = folder / SHAPE_FILE
-        if os.path.lexists(shape) and not cwa_paths.is_link(shape):
-            cwa_paths.inside(folder, Path(SHAPE_FILE))
-            try:
-                shape.unlink()
-            except OSError as exc:
-                raise cwa_errors.RequestError(
-                    f"could not remove {SHAPE_FILE}: {exc}"
-                ) from exc
+    text = session_text(session)
+    if len(text.encode("utf-8")) > cw_input.MAX_INPUT_BYTES:
+        source = SHAPE_FILE if preserve_mask and is_adopted(folder) else SESSION_FILE
+        raise cwa_errors.RequestError(
+            f"{SESSION_FILE} would exceed the {cw_input.MAX_INPUT_BYTES} bytes allowed; "
+            f"shrink or fix {source} before saving"
+        )
+    _write(folder, SESSION_FILE, text)
+    if not preserve_mask:
+        if session.mask and not problems:
+            _write(folder, SHAPE_FILE, shape_text(session.mask))
+        elif not session.mask:
+            shape = folder / SHAPE_FILE
+            if os.path.lexists(shape) and not cwa_paths.is_link(shape):
+                cwa_paths.inside(folder, Path(SHAPE_FILE))
+                try:
+                    shape.unlink()
+                except OSError as exc:
+                    raise cwa_errors.RequestError(
+                        f"could not remove {SHAPE_FILE}: {exc}"
+                    ) from exc
     return problems
 
 

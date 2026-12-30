@@ -150,6 +150,8 @@ export function mountMaskEditor(doc, els, onChange, options = {}) {
   let picker = null;
   /** @type {string | null} why the mask cannot be drawn, or null when it draws */
   let undrawable = null;
+  /** @type {string | null} inline error when Rows or Columns holds an invalid value */
+  let sizeError = null;
   /** @type {readonly MaskProblem[]} the backend's last list */
   let reported = [];
 
@@ -190,7 +192,11 @@ export function mountMaskEditor(doc, els, onChange, options = {}) {
   /** List the reason the mask is not drawn while there is one, else the backend's list. */
   function showErrors() {
     const problems =
-      undrawable === null ? reported : [{ line: null, reason: undrawable }];
+      undrawable !== null
+        ? [{ line: null, reason: undrawable }]
+        : sizeError !== null
+          ? [{ line: null, reason: sizeError }, ...reported]
+          : reported;
     const items = problems.map((problem) => {
       const item = doc.createElement("li");
       item.textContent =
@@ -342,6 +348,17 @@ export function mountMaskEditor(doc, els, onChange, options = {}) {
   function resizeFromFields() {
     const rows = sideFrom(els.rows);
     const cols = sideFrom(els.cols);
+    const badRows = els.rows.value !== "" && rows === null;
+    const badCols = els.cols.value !== "" && cols === null;
+    if (badRows || badCols) {
+      sizeError = `Rows and columns must be whole numbers from 1 to ${MAX_SIDE}.`;
+      showErrors();
+      return;
+    }
+    if (sizeError !== null) {
+      sizeError = null;
+      showErrors();
+    }
     // Judged against every row, not the widest one Columns shows, so the
     // value already shown still squares a ragged mask.
     if (
@@ -382,6 +399,7 @@ export function mountMaskEditor(doc, els, onChange, options = {}) {
     setMask(next) {
       history = undoStack();
       stroke = null;
+      sizeError = null;
       // A pick armed for the old mask (another project's, perhaps) must not
       // land on this one.
       picker = null;
@@ -393,6 +411,7 @@ export function mountMaskEditor(doc, els, onChange, options = {}) {
     /** Replace the mask as an undoable edit (used by Import mask). @param {readonly string[]} next */
     importMask(next) {
       picker = null;
+      sizeError = null;
       els.grid.classList.remove("picking");
       edit([...next]);
     },

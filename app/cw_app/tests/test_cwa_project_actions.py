@@ -406,6 +406,54 @@ class TestCommandLine(fx.FolderCase):
                 _request("bank-answers", folder=missing, banks=["b.json"])
             )
 
+    def test_open_project_omitted_mask_preserved_across_unrelated_save(self) -> None:
+        folder = self.project()
+        shape = folder / "shape.txt"
+        shape.write_text(("." * 400 + "\n") * 3000, encoding="utf-8", newline="\n")
+        opened = actions.open_project(_request("open-project", folder=folder))
+        self.assertEqual(opened.exit, 0)
+        self.assertTrue(opened.result["mask_omitted"])
+        session_out = opened.result["session"]
+        assert isinstance(session_out, dict)
+        self.assertEqual(session_out["mask"], [])
+        self.assertTrue(opened.result["mask_errors"])
+
+        edited = json.loads(json.dumps(session_out))
+        edited["banks"] = ["b.json"]
+        saved = actions.save_session(
+            _request(
+                "save-session",
+                folder=folder,
+                session=edited,
+                preserve_mask=True,
+            )
+        )
+        self.assertEqual(saved.exit, 0)
+        self.assertTrue(shape.is_file())
+        self.assertTrue(saved.result["mask_errors"])
+        stored = json.loads((folder / "session.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(stored["mask"]), 3000)
+        self.assertEqual(stored["banks"], ["b.json"])
+
+    def test_command_line_refuses_when_round_limit_reached(self) -> None:
+        folder = self.sample_project()
+        (folder / "rounds" / "999").mkdir(parents=True)
+        payload = fx.sample_session_payload()
+        with self.assertRaisesRegex(cwa_errors.RequestError, "already holds"):
+            actions.command_line(
+                _request("command-line", folder=folder, session=payload, mode="fill")
+            )
+        with self.assertRaisesRegex(cwa_errors.RequestError, "already holds"):
+            actions.command_line(
+                _request(
+                    "command-line",
+                    folder=folder,
+                    session=payload,
+                    mode="fill-again",
+                    source_round=999,
+                )
+            )
+
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point
     unittest.main()

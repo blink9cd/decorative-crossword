@@ -9,14 +9,20 @@
  *   text: HTMLTextAreaElement, error: HTMLElement, save: HTMLButtonElement,
  *   revert: HTMLButtonElement, close: HTMLButtonElement}} els
  * @param {{onSave: (req: {section: string, key: string, path: string,
- *   text: string, create: boolean}) => Promise<boolean>}} handlers
+ *   text: string, create: boolean}, token: number) => Promise<boolean>,
+ *   onClose?: () => void}} handlers
  */
 export function mountListEditor(_doc, els, handlers) {
   /** @type {{section: string, key: string, create: boolean} | null} */
   let active = null;
   let savedText = "";
+  let token = 0;
+  let saving = false;
 
   function close() {
+    token += 1;
+    saving = false;
+    els.save.disabled = false;
     active = null;
     savedText = "";
     els.panel.hidden = true;
@@ -31,9 +37,15 @@ export function mountListEditor(_doc, els, handlers) {
     els.text.value = savedText;
     els.error.textContent = "";
   });
-  els.close.addEventListener("click", close);
+  els.close.addEventListener("click", () => {
+    if (handlers.onClose !== undefined) {
+      handlers.onClose();
+    } else {
+      close();
+    }
+  });
   els.save.addEventListener("click", async () => {
-    if (active === null) {
+    if (active === null || saving) {
       return;
     }
     const targetPath = els.path.value.trim();
@@ -42,22 +54,43 @@ export function mountListEditor(_doc, els, handlers) {
         "Enter a list filename (.txt, .lst, .dict, .words, or .csv).";
       return;
     }
+    const startToken = token;
+    saving = true;
+    els.save.disabled = true;
     els.error.textContent = "";
-    const ok = await handlers.onSave({
-      section: active.section,
-      key: active.key,
-      path: targetPath,
-      text: els.text.value,
-      create: active.create,
-    });
-    if (ok) {
+    let ok;
+    try {
+      ok = await handlers.onSave(
+        {
+          section: active.section,
+          key: active.key,
+          path: targetPath,
+          text: els.text.value,
+          create: active.create,
+        },
+        startToken,
+      );
+    } finally {
+      if (startToken === token) {
+        saving = false;
+        els.save.disabled = false;
+      }
+    }
+    if (ok && startToken === token) {
       close();
     }
   });
 
   return {
+    /** Whether the editor is open with unsaved edits. */
+    isDirty() {
+      return active !== null && els.text.value !== savedText;
+    },
     /** Open for creating a new project-local list file. */
     openNew(section, key, suggestedPath) {
+      token += 1;
+      saving = false;
+      els.save.disabled = false;
       active = { section, key, create: true };
       savedText = "";
       els.label.textContent = "New plain-text list";
@@ -69,6 +102,9 @@ export function mountListEditor(_doc, els, handlers) {
     },
     /** Open for editing an existing project-local list file. */
     openExisting(section, key, path, text) {
+      token += 1;
+      saving = false;
+      els.save.disabled = false;
       active = { section, key, create: false };
       els.label.textContent = `Editing ${path}`;
       els.path.value = path;
@@ -78,9 +114,24 @@ export function mountListEditor(_doc, els, handlers) {
       els.error.textContent = "";
       els.panel.hidden = false;
     },
-    /** Display an error message inside the list editor. */
-    showError(message) {
+    /**
+     * Display an error message inside the list editor unless `expectedToken`
+     * is stale (no longer matches the open session).
+     * @param {string} message
+     * @param {number} expectedToken
+     */
+    showError(message, expectedToken) {
+      if (expectedToken !== token) {
+        return;
+      }
       els.error.textContent = message;
+    },
+    /**
+     * Whether `expectedToken` still matches the open list-editor session.
+     * @param {number} expectedToken
+     */
+    isCurrent(expectedToken) {
+      return expectedToken === token;
     },
     close,
   };
@@ -91,13 +142,19 @@ export function mountListEditor(_doc, els, handlers) {
  * @param {Document} doc
  * @param {{panel: HTMLElement, label: HTMLElement, cells: HTMLElement,
  *   error: HTMLElement, save: HTMLButtonElement, close: HTMLButtonElement}} els
- * @param {{onSave: (round: number, rows: string[], sha256: string) => Promise<boolean>}} handlers
+ * @param {{onSave: (round: number, rows: string[], sha256: string, token: number) => Promise<boolean>,
+ *   onClose?: () => void}} handlers
  */
 export function mountGridEditor(doc, els, handlers) {
   /** @type {{round: number, rows: string[], sha256: string} | null} */
   let state = null;
+  let token = 0;
+  let saving = false;
 
   function close() {
+    token += 1;
+    saving = false;
+    els.save.disabled = false;
     state = null;
     els.panel.hidden = true;
     els.cells.replaceChildren();
@@ -109,20 +166,42 @@ export function mountGridEditor(doc, els, handlers) {
     if (state === null) {
       return;
     }
-    const ch = raw.trim().toUpperCase().slice(-1) || ".";
+    const ch = [...raw.trim().toUpperCase()].at(-1) || ".";
     const chars = [...state.rows[row]];
     chars[col] = ch;
     state.rows[row] = chars.join("");
   }
 
-  els.close.addEventListener("click", close);
+  els.close.addEventListener("click", () => {
+    if (handlers.onClose !== undefined) {
+      handlers.onClose();
+    } else {
+      close();
+    }
+  });
   els.save.addEventListener("click", async () => {
-    if (state === null) {
+    if (state === null || saving) {
       return;
     }
+    const startToken = token;
+    saving = true;
+    els.save.disabled = true;
     els.error.textContent = "";
-    const ok = await handlers.onSave(state.round, state.rows, state.sha256);
-    if (ok) {
+    let ok;
+    try {
+      ok = await handlers.onSave(
+        state.round,
+        state.rows,
+        state.sha256,
+        startToken,
+      );
+    } finally {
+      if (startToken === token) {
+        saving = false;
+        els.save.disabled = false;
+      }
+    }
+    if (ok && startToken === token) {
       close();
     }
   });
@@ -130,6 +209,9 @@ export function mountGridEditor(doc, els, handlers) {
   return {
     /** Populate and display the editor for `round`. */
     open(round, rows, strays, sha256) {
+      token += 1;
+      saving = false;
+      els.save.disabled = false;
       state = { round, rows: [...rows], sha256 };
       const straySet = new Set(strays.map(([r, c]) => `${r},${c}`));
       const cols = rows[0]?.length ?? 0;
@@ -160,8 +242,24 @@ export function mountGridEditor(doc, els, handlers) {
       els.error.textContent = "";
       els.panel.hidden = false;
     },
-    showError(message) {
+    /**
+     * Display an error message inside the grid editor unless `expectedToken`
+     * is stale (no longer matches the open session).
+     * @param {string} message
+     * @param {number} expectedToken
+     */
+    showError(message, expectedToken) {
+      if (expectedToken !== token) {
+        return;
+      }
       els.error.textContent = message;
+    },
+    /**
+     * Whether `expectedToken` still matches the open grid-editor session.
+     * @param {number} expectedToken
+     */
+    isCurrent(expectedToken) {
+      return expectedToken === token;
     },
     close,
   };
@@ -172,7 +270,8 @@ export function mountGridEditor(doc, els, handlers) {
  * @param {Document} _doc
  * @param {{panel: HTMLElement, info: HTMLElement, prev: HTMLButtonElement,
  *   next: HTMLButtonElement, close: HTMLButtonElement, text: HTMLElement}} els
- * @param {{loadChunk: (offset: number, sha256: string | undefined) => Promise<any>}} handlers
+ * @param {{loadChunk: (offset: number, sha256: string | undefined) => Promise<any>,
+ *   onError?: (message: string) => void}} handlers
  */
 export function mountReportViewer(_doc, els, handlers) {
   /** @type {number[]} */
@@ -180,8 +279,10 @@ export function mountReportViewer(_doc, els, handlers) {
   let nextOffset = 0;
   /** @type {string | undefined} */
   let sha256;
+  let requestToken = 0;
 
   function close() {
+    requestToken += 1;
     els.panel.hidden = true;
     els.text.textContent = "";
     els.info.textContent = "";
@@ -191,11 +292,17 @@ export function mountReportViewer(_doc, els, handlers) {
   }
 
   async function load(offset) {
+    requestToken += 1;
+    const token = requestToken;
     const reply = await handlers.loadChunk(
       offset,
       offset === 0 ? undefined : sha256,
     );
-    if (reply === null) {
+    if (reply === null || token !== requestToken) {
+      return;
+    }
+    if (typeof reply.error === "string") {
+      handlers.onError?.(reply.error);
       return;
     }
     const text = reply.text ?? "";

@@ -30,7 +30,7 @@ _EXIT_REFUSED = cwa_bank_actions.EXIT_REFUSED
 
 #: Hidden folder at the project root holding the latest `gaps`/`shade`/`preview`
 #: reports and SVG renders so `rounds/NNN/` stays untouched by read actions.
-REPORT_DIR = ".reports"
+REPORT_DIR = cwa_session.REPORT_DIR
 
 #: Allowed plain-text companion list extensions (matching the GUI chooser).
 LIST_EXTENSIONS = frozenset({".txt", ".lst", ".dict", ".words", ".csv"})
@@ -220,7 +220,7 @@ def read_report(request: cwa_request.Request) -> Answer:
         if cwa_paths.is_link(raw_reports):
             raise cwa_errors.RequestError(f"{REPORT_DIR} is a link, not a folder")
         reports = cwa_paths.inside(folder, Path(REPORT_DIR))
-        if not reports.is_dir():
+        if not cwa_paths.is_dir_checked(reports, REPORT_DIR):
             return Answer(
                 exit=_EXIT_REFUSED,
                 report=f"no saved report at {rel_path}\n",
@@ -251,18 +251,10 @@ def read_report(request: cwa_request.Request) -> Answer:
     )
 
 
-def _same_file(first: Path, second: Path) -> bool:
-    """Whether `first` and `second` share an inode."""
-    try:
-        return os.path.samefile(first, second)
-    except OSError:
-        return False
-
-
 def editable_list_path(folder: Path, list_path: str) -> Path:
     """`list_path` resolved inside `folder`, refusing reserved files and bad extensions."""
     resolved = cwa_paths.inside(folder, Path(list_path))
-    if cwa_paths.is_link(folder / list_path):
+    if cwa_paths.has_link_component(folder, Path(list_path)):
         raise cwa_errors.RequestError(f"{list_path} is a link, not a list file")
     if resolved == folder:
         raise cwa_errors.RequestError(
@@ -273,7 +265,7 @@ def editable_list_path(folder: Path, list_path: str) -> Path:
     if (
         top_folded in (_ROUNDS_FOLDED, _REPORTS_FOLDED)
         or (len(relative.parts) == 1 and relative.name.casefold() in _RESERVED_FOLDED)
-        or any(_same_file(resolved, folder / name) for name in _RESERVED_NAMES)
+        or cwa_bank_actions.matches_reserved(folder, resolved)
     ):
         raise cwa_errors.RequestError(f"{list_path} is a project file, not a word list")
     if resolved.suffix.lower() not in LIST_EXTENSIONS:
@@ -281,7 +273,11 @@ def editable_list_path(folder: Path, list_path: str) -> Path:
         raise cwa_errors.RequestError(
             f"{list_path} must use a plain-text list extension ({allowed})"
         )
-    if resolved.is_dir():
+    try:
+        is_directory = resolved.is_dir()
+    except OSError as exc:
+        raise cwa_errors.RequestError(f"could not inspect {list_path}: {exc}") from exc
+    if is_directory:
         raise cwa_errors.RequestError(f"{list_path} is a folder, not a list file")
     return resolved
 
@@ -340,7 +336,7 @@ def save_list(request: cwa_request.Request) -> Answer:
             raise cwa_errors.RequestError(
                 f"could not create parent folder for {normalized}: {exc}"
             ) from exc
-    elif not target.is_file():
+    elif not cwa_paths.is_file_checked(target, normalized):
         raise cwa_errors.RequestError(f"{normalized} is not an existing list file")
     try:
         cw_emit.write_atomically(target, text)
@@ -371,20 +367,12 @@ def read_mask(request: cwa_request.Request) -> Answer:
     ]
     if cwa_envelope.encoded_size(rows) > cwa_envelope.MASK_BUDGET:
         return Answer(
-            exit=_EXIT_OK,
-            report=f"read mask {rel}\n",
-            result={
-                "rows": [],
-                "mask_errors": [
-                    {
-                        "line": None,
-                        "reason": (
-                            "the oversized mask was omitted from the reply; "
-                            "fix the mask file or draw a new mask"
-                        ),
-                    }
-                ],
-            },
+            exit=_EXIT_REFUSED,
+            report=(
+                "the oversized mask was omitted from the reply; "
+                "fix the mask file or draw a new mask\n"
+            ),
+            result={},
         )
     problems = cwa_session.mask_problems(rows)
     return Answer(

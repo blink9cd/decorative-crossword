@@ -255,6 +255,15 @@ class TestBankParityEdges(fx.FolderCase):
             )
         (folder / "bom.json").write_bytes(b"\xef\xbb\xbf{}")
         with (
+            mock.patch.object(Path, "is_file", side_effect=OSError("stat failed")),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not inspect"),
+        ):
+            actions.repair_bank(
+                _request(
+                    "repair-bank", folder=folder, bank="bom.json", mode="strip-bom"
+                )
+            )
+        with (
             mock.patch.object(
                 cw_emit, "write_atomically", side_effect=cw_emit.EmitError("disk full")
             ),
@@ -342,6 +351,20 @@ class TestFileParityEdges(fx.FolderCase):
             file_actions.read_report(
                 _request("read-report", folder=folder, kind="bogus")
             )
+        real_is_dir = Path.is_dir
+
+        def fail_reports_dir(self_path: Path) -> bool:
+            if self_path.name == file_actions.REPORT_DIR:
+                raise OSError("stat failed")
+            return real_is_dir(self_path)
+
+        with (
+            mock.patch.object(Path, "is_dir", fail_reports_dir),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not inspect"),
+        ):
+            file_actions.read_report(
+                _request("read-report", folder=folder, kind="shade")
+            )
         (reports / "last-shade.txt").write_text("hi\n", encoding="utf-8", newline="\n")
         with self.assertRaisesRegex(cwa_errors.RequestError, "past the end"):
             file_actions.read_report(
@@ -353,6 +376,11 @@ class TestFileParityEdges(fx.FolderCase):
         dir_txt = folder / "sub.txt"
         dir_txt.mkdir()
         with self.assertRaisesRegex(cwa_errors.RequestError, "is a folder"):
+            file_actions.editable_list_path(folder, "sub.txt")
+        with (
+            mock.patch.object(Path, "is_dir", side_effect=OSError("stat failed")),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not inspect"),
+        ):
             file_actions.editable_list_path(folder, "sub.txt")
 
         lst = folder / "ok.txt"
@@ -399,6 +427,15 @@ class TestFileParityEdges(fx.FolderCase):
             file_actions.save_list(
                 _request(
                     "save-list", folder=folder, path="none.txt", text="a", create=False
+                )
+            )
+        with (
+            mock.patch.object(Path, "is_file", side_effect=OSError("stat failed")),
+            self.assertRaisesRegex(cwa_errors.RequestError, "could not inspect"),
+        ):
+            file_actions.save_list(
+                _request(
+                    "save-list", folder=folder, path="ok.txt", text="a", create=False
                 )
             )
         with (

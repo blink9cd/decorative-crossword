@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cwa_fixtures as fx  # noqa: E402 - bootstraps every import below
 
 import cw_emit  # noqa: E402 - on sys.path once the fixtures are imported
+import cw_input  # noqa: E402 - same bootstrap
 import cw_mask  # noqa: E402 - same bootstrap
 import cwa_errors  # noqa: E402 - same bootstrap
 import cwa_schema  # noqa: E402 - same bootstrap
@@ -80,6 +81,32 @@ class TestRoundTrip(fx.FolderCase):
         with self.assertRaisesRegex(cwa_errors.RequestError, "outside"):
             cwa_session.save_session(folder, cwa_schema.default_session())
         self.assertEqual(outside.read_text(encoding="utf-8"), "{}")
+
+    def test_preserve_mask_refuses_session_exceeding_max_input_bytes(self) -> None:
+        folder = self.project()
+        (folder / "shape.txt").write_text("X.\n..\n", encoding="utf-8", newline="\n")
+        # shape.txt is tiny (6 bytes), while the serialized session.json is ~1 KiB.
+        with (
+            mock.patch.object(cw_input, "MAX_INPUT_BYTES", 200),
+            self.assertRaisesRegex(
+                cwa_errors.RequestError, r"shrink or fix shape\.txt before saving"
+            ),
+        ):
+            cwa_session.save_session(
+                folder, cwa_schema.default_session(), preserve_mask=True
+            )
+        self.assertFalse((folder / "session.json").exists())
+
+    def test_save_session_size_limit_names_session_json_when_not_adopted(self) -> None:
+        folder = self.project()
+        with (
+            mock.patch.object(cw_input, "MAX_INPUT_BYTES", 200),
+            self.assertRaisesRegex(
+                cwa_errors.RequestError, r"shrink or fix session\.json before saving"
+            ),
+        ):
+            cwa_session.save_session(folder, cwa_schema.default_session())
+        self.assertFalse((folder / "session.json").exists())
 
 
 class TestLoading(fx.FolderCase):
@@ -220,6 +247,20 @@ class TestRounds(fx.FolderCase):
         self.assertEqual(cwa_session.round_numbers(folder), [])
         with self.assertRaisesRegex(cwa_errors.RequestError, "rounds is a link"):
             cwa_session.round_source(folder, 7)
+
+    def test_dangling_symlinks_are_detected_by_lexists(self) -> None:
+        folder = self.project()
+        (folder / "session.json").symlink_to(self.root / "missing-session.json")
+        (folder / "shape.txt").write_text("X.\n..\n", encoding="utf-8", newline="\n")
+        self.assertFalse(cwa_session.is_adopted(folder))
+        with self.assertRaisesRegex(cwa_errors.RequestError, "session.json"):
+            cwa_session.load_session(folder)
+
+        other = self.project("other")
+        (other / "shape.txt").symlink_to(self.root / "missing-shape.txt")
+        self.assertTrue(cwa_session.is_adopted(other))
+        with self.assertRaisesRegex(cwa_errors.RequestError, "shape.txt"):
+            cwa_session.load_session(other)
 
 
 class TestMaskProblems(unittest.TestCase):

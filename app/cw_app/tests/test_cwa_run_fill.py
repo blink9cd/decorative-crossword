@@ -309,6 +309,35 @@ class TestNearMiss(FillCase):
         self.assertEqual(self.round_files(1), _ROUND_FILES)
         self.assertTrue(any("bank vanished" in w for w in answer.warnings))
 
+    def test_remedies_validate_grown_source_grid_for_edge_partial_run(self) -> None:
+        source = self.folder / "edge_partial.json"
+        source.write_text(
+            json.dumps(
+                {
+                    "rows": [
+                        "PROMI.",
+                        "......",
+                        "......",
+                        "......",
+                        "......",
+                        "......",
+                    ]
+                }
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        session = fx.fast_session(rows=9, cols=9, max_blocked=5.0)
+        session["mask"] = []
+        session["pins"] = []
+        answer = self.fill(session, source_path=source.name)
+        self.assertEqual((answer.exit, answer.result["conforming"]), (1, False))
+        self.assertTrue(_listed(answer, "remedies"))
+        self.assertFalse(
+            any("could not build remedy suggestions" in w for w in answer.warnings),
+            answer.warnings,
+        )
+
 
 class TestRefusals(FillCase):
     """A refused fill answers exit 2 and leaves no round behind."""
@@ -393,6 +422,14 @@ class TestRefusals(FillCase):
         ):
             self.fill()
         self.assertEqual(self.rounds_entries(), ["001"])
+
+    def test_command_line_fill_again_refuses_without_source(self) -> None:
+        session = fx.fast_session()
+        answer = cwa_project_actions.command_line(
+            fx.run_request("command-line", self.folder, session, mode="fill-again")
+        )
+        self.assertEqual(answer.exit, 2)
+        self.assertIn("source_round or source_path", answer.report)
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

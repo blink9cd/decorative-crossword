@@ -5,9 +5,11 @@
 
 import { readBankChunked, saveBankChunked } from "./bank_io.js";
 import {
+  WINDOWS_PATH_RE,
   WORD_LIST_EXTENSIONS,
   canonicalBankPath,
   isInsideProject,
+  pathKey,
   projectRelative,
 } from "./paths.js";
 import { ANSWER_PAGE_SIZE, mountBanks } from "./ui_banks.js";
@@ -37,14 +39,21 @@ export function mountBankWorkflow(doc, ctx) {
   const { state, ask, commit, say, epoch, setPinAnswers, confirmDiscard } = ctx;
   const canEdit = (path) =>
     state.folder !== null && isInsideProject(state.folder, path);
-  const normalizeBank = (path) => canonicalBankPath(state.folder, path);
+  const normalizeBank = (path) =>
+    pathKey(
+      canonicalBankPath(state.folder, path),
+      WINDOWS_PATH_RE.test(String(state.folder)),
+    );
   const confirmDiscardEdits = (dirtyPath) =>
     confirmDiscard(`Discard unsaved edits to ${dirtyPath}?`);
 
   let editRequest = 0;
+  let lookupRequest = 0;
 
   /** @param {number} [offset] */
   async function lookUpBanks(offset = 0) {
+    lookupRequest += 1;
+    const request = lookupRequest;
     const chosen = /** @type {import("./app.js").Session} */ (state.session)
       .banks;
     if (chosen.length === 0) {
@@ -53,12 +62,12 @@ export function mountBankWorkflow(doc, ctx) {
       return;
     }
     const startEpoch = epoch();
-    const request =
+    const payload =
       offset === 0
         ? { folder: state.folder, banks: chosen }
         : { folder: state.folder, banks: chosen, offset };
-    const reply = await ask("bank-answers", request);
-    if (reply !== null && startEpoch === epoch()) {
+    const reply = await ask("bank-answers", payload);
+    if (reply !== null && startEpoch === epoch() && request === lookupRequest) {
       if (reply.exit !== 0 && !Array.isArray(reply.result.bank_errors)) {
         say(reply.report.trim());
         return;
@@ -85,11 +94,14 @@ export function mountBankWorkflow(doc, ctx) {
 
   /** @param {string} path */
   async function editBank(path) {
+    const startEpoch = epoch();
     const dirty = banks.dirtyBank();
     if (dirty !== null && !(await confirmDiscardEdits(dirty))) {
       return;
     }
-    const startEpoch = epoch();
+    if (startEpoch !== epoch() || state.folder === null) {
+      return;
+    }
     editRequest += 1;
     const request = editRequest;
     const outcome = await readBankChunked(
@@ -164,6 +176,15 @@ export function mountBankWorkflow(doc, ctx) {
           say(retried.report);
           return;
         }
+        if (
+          !(
+            /** @type {import("./app.js").Session} */ (
+              state.session
+            ).banks.includes(path)
+          )
+        ) {
+          return;
+        }
         banks.openEditor(path, retried.text);
         say(`Repaired and opened ${path}.`);
         return;
@@ -183,26 +204,27 @@ export function mountBankWorkflow(doc, ctx) {
     banks.openEditor(path, outcome.text);
   }
 
-  /** @param {string} path @param {string} text */
-  async function saveBank(path, text) {
+  /** @param {string} path @param {string} text @param {number} [token] */
+  async function saveBank(path, text, token) {
     const startEpoch = epoch();
     const outcome = await saveBankChunked(
       ask,
       /** @type {string} */ (state.folder),
       path,
       text,
-      () => startEpoch !== epoch(),
+      () => startEpoch !== epoch() || !banks.isCurrentSave(token),
       undefined,
       /** @type {import("./app.js").Session} */ (state.session).banks,
     );
     if (outcome === null) {
+      banks.cancelSave(token);
       return;
     }
     if (!outcome.ok) {
-      banks.showEditError(path, text, outcome.report);
+      banks.showEditError(path, text, outcome.report, token);
       return;
     }
-    banks.markSaved(path, text);
+    banks.markSaved(path, text, token);
     say(`Saved ${path}.`);
     await lookUpBanks();
   }
@@ -366,10 +388,15 @@ export function mountBankWorkflow(doc, ctx) {
       onCopy: copyIntoProject,
       onSave: saveBank,
       onClose: async () => {
+        const startEpoch = epoch();
         const dirty = banks.dirtyBank();
         if (dirty !== null && !(await confirmDiscardEdits(dirty))) {
           return;
         }
+        if (startEpoch !== epoch() || state.folder === null) {
+          return;
+        }
+        editRequest += 1;
         banks.closeEditor();
       },
       onAnswerPage: (offset) => lookUpBanks(offset),
@@ -401,6 +428,7 @@ export function mountBankWorkflow(doc, ctx) {
   );
 
   return {
+    dirtyBank: () => banks.dirtyBank(),
     async confirmLeave() {
       const dirty = banks.dirtyBank();
       return dirty === null || (await confirmDiscardEdits(dirty));

@@ -7,6 +7,7 @@ import {
   canonicalBankPath,
   folderName,
   isInsideProject,
+  joinProjectPath,
   normalizeRelPath,
   projectRelative,
 } from "../js/paths.js";
@@ -191,5 +192,132 @@ test("canonicalBankPath normalizes with and without a project folder", () => {
   assert.equal(
     canonicalBankPath("/proj/", "/proj/sub/../local.json"),
     "local.json",
+  );
+  assert.equal(isInsideProject("/proj//sub", "/proj/sub//bank.json"), true);
+  assert.equal(isInsideProject("/proj", "//proj//bank.json"), true);
+  assert.equal(isInsideProject("proj", "bank.json"), true);
+});
+
+test("Windows drive and UNC paths work across all path helpers without breaking POSIX backslashes", () => {
+  // projectRelative: Windows drive & UNC, case-insensitive prefix, trailing slash.
+  assert.equal(
+    projectRelative(
+      "C:\\Work\\My Puzzle",
+      "C:\\Work\\My Puzzle\\banks\\a.json",
+    ),
+    "banks/a.json",
+  );
+  assert.equal(
+    projectRelative("C:\\Work\\My Puzzle\\", "c:\\work\\my puzzle\\a.json"),
+    "a.json",
+  );
+  assert.equal(
+    projectRelative("C:\\Work\\My Puzzle", "D:\\Other\\a.json"),
+    "D:\\Other\\a.json",
+  );
+  assert.equal(
+    projectRelative(
+      "\\\\srv\\share\\proj",
+      "\\\\SRV\\Share\\Proj\\sub\\b.json",
+    ),
+    "sub/b.json",
+  );
+  // POSIX path containing a literal backslash stays intact.
+  assert.equal(
+    projectRelative("/work/proj", "/work/proj/a\\b.json"),
+    "a\\b.json",
+  );
+  assert.equal(normalizeRelPath("a\\b.json"), "a\\b.json");
+
+  // isInsideProject: drive, UNC, traversal, and cross-drive rejection.
+  assert.equal(
+    isInsideProject("C:\\Work\\Proj", "C:\\Work\\Proj\\banks\\a.json"),
+    true,
+  );
+  assert.equal(
+    isInsideProject("C:\\Work\\Proj", "c:\\work\\proj\\sub\\..\\a.json"),
+    true,
+  );
+  assert.equal(
+    isInsideProject("C:\\Work\\Proj", "C:\\Work\\Proj\\..\\secret.json"),
+    false,
+  );
+  assert.equal(isInsideProject("C:\\Work\\Proj", "..\\secret.txt"), false);
+  assert.equal(
+    isInsideProject("C:\\Work\\Proj", "sub\\..\\..\\secret.txt"),
+    false,
+  );
+  assert.equal(isInsideProject("C:\\Work\\Proj", "\\secret.txt"), false);
+  assert.equal(isInsideProject("C:\\Work\\Proj", "/secret.txt"), false);
+  assert.equal(isInsideProject("C:\\Work\\Proj", "C:secret.txt"), false);
+  assert.equal(isInsideProject("C:\\Work\\Proj", "banks\\a.json"), true);
+  assert.equal(isInsideProject("C:\\Work\\Proj", "banks/a.json"), true);
+  assert.equal(
+    isInsideProject("\\\\srv\\share\\proj", "..\\secret.txt"),
+    false,
+  );
+  assert.equal(isInsideProject("\\\\srv\\share\\proj", "banks\\a.json"), true);
+  assert.equal(isInsideProject("/work/proj", "C:secret.txt"), true);
+  assert.equal(isInsideProject("C:\\Work\\Proj", "D:\\Other\\a.json"), false);
+  assert.equal(
+    isInsideProject("C:\\Work\\Proj", "\\\\srv\\share\\a.json"),
+    false,
+  );
+  assert.equal(
+    isInsideProject("\\\\srv\\share\\proj", "\\\\srv\\share\\proj\\a.json"),
+    true,
+  );
+  assert.equal(
+    isInsideProject("//srv/share/proj", "//srv/share/proj/a.json"),
+    true,
+  );
+  assert.equal(isInsideProject("/work/proj", "/work/proj/a\\b.json"), true);
+
+  // normalizeRelPath: drive root and UNC root stay absolute and clamp `..`.
+  assert.equal(normalizeRelPath("C:\\Work\\sub\\..\\a.json"), "C:/Work/a.json");
+  assert.equal(normalizeRelPath("C:\\..\\..\\a.json"), "C:/a.json");
+  assert.equal(
+    normalizeRelPath("\\\\srv\\share\\a\\..\\b.json"),
+    "//srv/share/b.json",
+  );
+  assert.equal(
+    canonicalBankPath("C:\\Work\\Proj\\", "c:\\work\\proj\\sub\\..\\a.json"),
+    "a.json",
+  );
+  assert.equal(
+    canonicalBankPath("C:\\Work\\Proj", "banks\\a.json"),
+    "banks/a.json",
+  );
+  assert.equal(
+    canonicalBankPath("C:\\Work\\Proj", "banks/a.json"),
+    "banks/a.json",
+  );
+  assert.equal(
+    canonicalBankPath("C:\\Work\\Proj", "sub\\..\\a.json"),
+    "a.json",
+  );
+  assert.equal(canonicalBankPath("/work/proj", "a\\b.json"), "a\\b.json");
+
+  // folderName: handles Windows backslashes and trailing slashes.
+  assert.equal(folderName("C:\\Work\\My Puzzle"), "My Puzzle");
+  assert.equal(folderName("C:\\Work\\My Puzzle\\"), "My Puzzle");
+  assert.equal(folderName("\\\\srv\\share\\My Puzzle\\"), "My Puzzle");
+
+  // joinProjectPath: preserves Windows backslashes for Windows folders and `/` for POSIX.
+  assert.equal(
+    joinProjectPath("C:\\Work\\Proj", "rounds/001/report.txt"),
+    "C:\\Work\\Proj\\rounds\\001\\report.txt",
+  );
+  assert.equal(
+    joinProjectPath("C:\\Work\\Proj\\", "/rounds/001"),
+    "C:\\Work\\Proj\\rounds\\001",
+  );
+  assert.equal(
+    joinProjectPath("\\\\srv\\share\\proj", "rounds/001/preview.svg"),
+    "\\\\srv\\share\\proj\\rounds\\001\\preview.svg",
+  );
+  assert.equal(
+    joinProjectPath("/work/proj/", "rounds/001/report.txt"),
+    "/work/proj/rounds/001/report.txt",
   );
 });

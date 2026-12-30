@@ -351,10 +351,11 @@ test("editBank handles BOM+invalid-UTF-8 follow-up repair and bails on project s
 test("openFolder bails before reset-session and showProject when projectEpoch changes", async () => {
   const { deferred } = await import("./dom_helpers.mjs");
   const heldFirst = deferred();
+  const heldFolder = deferred();
   const heldSecond = deferred();
   let openCalls = 0;
   const raceOpen = start({
-    "choose-folder": () => ({ path: "/work/First" }),
+    "choose-folder": () => heldFolder.promise,
     "open-project": () => {
       openCalls += 1;
       return openCalls === 1 ? heldFirst.promise : heldSecond.promise;
@@ -367,14 +368,13 @@ test("openFolder bails before reset-session and showProject when projectEpoch ch
         mask_errors: [],
       }),
   });
-  // Fire First and Second before the confirm dialog opens.
-  mouse(raceOpen.win, raceOpen.doc.getElementById("project-open"), "click");
-  await settle();
+  // Start First via open-recent, and open choose-folder before First answers.
   raceOpen.win.pageApp.receive({
     event: "menu",
     item: "open-recent",
-    path: "/work/Second",
+    path: "/work/First",
   });
+  mouse(raceOpen.win, raceOpen.doc.getElementById("project-open"), "click");
   await settle();
   // First returns malformed -> opens confirm dialog capturing epoch 0.
   heldFirst.resolve(
@@ -382,7 +382,8 @@ test("openFolder bails before reset-session and showProject when projectEpoch ch
   );
   await settle();
   assert.equal(raceOpen.doc.getElementById("confirm-dialog").hidden, false);
-  // Second resolves and calls showProject -> bumps projectEpoch to 1.
+  // Folder chooser resolves Second and showProject bumps projectEpoch to 1.
+  heldFolder.resolve({ path: "/work/Second" });
   heldSecond.resolve(
     envelope("open-project", {
       session: { ...SAMPLE, banks: [], current_round: 0 },
@@ -423,4 +424,34 @@ test("openFolder bails before reset-session and showProject when projectEpoch ch
   );
   await settle();
   assert.equal(inFlight.app.state.folder, null);
+});
+
+test("editBank drops post-repair retry when bank was removed while retry was in flight", async () => {
+  const { deferred } = await import("./dom_helpers.mjs");
+  const retryGate = deferred();
+  let reads = 0;
+  const page = start({
+    "read-bank": () => {
+      reads += 1;
+      return reads === 1
+        ? envelope("read-bank", { repairable: "bom" }, 2, "bom\n")
+        : retryGate.promise;
+    },
+    "repair-bank": () => envelope("repair-bank", { repaired: true }),
+  });
+  await open(page);
+  mouse(
+    page.win,
+    page.doc.querySelector(`[aria-label="Edit ${LOCAL_BANK}"]`),
+    "click",
+  );
+  await settle();
+  mouse(page.win, page.doc.getElementById("confirm-accept"), "click");
+  await settle();
+  page.app.state.session = { ...page.app.state.session, banks: [] };
+  retryGate.resolve(
+    envelope("read-bank", { text: '{"themes":{},"entries":[]}' }),
+  );
+  await settle();
+  assert.equal(page.doc.getElementById("bank-editor").hidden, true);
 });

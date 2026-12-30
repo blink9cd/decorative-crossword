@@ -69,6 +69,32 @@ def is_link(path: Path) -> bool:
         return False
 
 
+def has_link_component(folder: Path, candidate: Path) -> bool:
+    """Whether any component from `folder` down to `candidate` is a link."""
+    raw = candidate if candidate.is_absolute() else folder / candidate
+    try:
+        rel = raw.relative_to(folder)
+    except ValueError:
+        if is_link(raw):
+            return True
+        for node in raw.parents:
+            if not is_link(node):
+                continue
+            try:
+                resolved = node.resolve()
+            except OSError:
+                return True
+            if resolved == folder or folder in resolved.parents:
+                return True
+        return False
+    current = folder
+    for part in rel.parts:
+        current = current / part
+        if is_link(current):
+            return True
+    return False
+
+
 def read_at_most(descriptor: int, limit: int) -> bytes:
     """Read up to `limit` bytes from `descriptor` in bounded chunks."""
     chunks: list[bytes] = []
@@ -124,6 +150,30 @@ def read_verified_bytes(path: Path, max_bytes: int) -> tuple[bytes, int]:
         return read_at_most(descriptor, max_bytes + 1), opened.st_size
     finally:
         os.close(descriptor)
+
+
+def is_dir_checked(path: Path, label: str) -> bool:
+    """Whether `path` is a directory, raising `RequestError` on `OSError`."""
+    try:
+        return path.is_dir()
+    except OSError as exc:
+        raise cwa_errors.RequestError(f"could not inspect {label}: {exc}") from exc
+
+
+def is_file_checked(path: Path, label: str) -> bool:
+    """Whether `path` is a regular file, raising `RequestError` on `OSError`."""
+    try:
+        return path.is_file()
+    except OSError as exc:
+        raise cwa_errors.RequestError(f"could not inspect {label}: {exc}") from exc
+
+
+def exists_or_link_checked(path: Path, label: str) -> bool:
+    """Whether `path` exists or is a symbolic link, raising `RequestError` on `OSError`."""
+    try:
+        return path.exists() or path.is_symlink()
+    except OSError as exc:
+        raise cwa_errors.RequestError(f"could not inspect {label}: {exc}") from exc
 
 
 def project_folder(folder: Path) -> Path:

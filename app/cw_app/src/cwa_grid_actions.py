@@ -187,13 +187,13 @@ def save_grid(request: cwa_request.Request) -> Answer:
             "svg_path": svg_path,
             "report_path": report_path,
         }
-        if svg_warnings:
-            result["svg_omitted"] = True
-        answer = Answer(
-            exit=_EXIT_OK,
-            report=report_text,
-            warnings=cwa_envelope.bounded_warnings((*preview_warnings, *svg_warnings)),
-            result=result,
+        answer = cwa_envelope.fit_answer(
+            "save-grid",
+            _EXIT_OK,
+            report_text,
+            result,
+            (*preview_warnings, *svg_warnings),
+            svg_omitted=bool(svg_warnings),
         )
         cwa_rounds.publish(folder, draft, next_num)
     return answer
@@ -216,7 +216,7 @@ def delete_round(request: cwa_request.Request) -> Answer:
         )
     target = cwa_session.round_source(folder, number)
     cwa_paths.inside(folder, target)
-    if not target.is_dir():
+    if not cwa_paths.is_dir_checked(target, f"round {number}"):
         return Answer(
             exit=_EXIT_REFUSED,
             report=f"round {number} does not exist\n",
@@ -230,6 +230,7 @@ def delete_round(request: cwa_request.Request) -> Answer:
         ) from exc
     remaining = cwa_session.round_numbers(folder)
     current = max(remaining, default=0)
+    warnings: list[str] = []
     if not cwa_session.is_adopted(folder):
         try:
             session = cwa_session.load_session(folder)
@@ -239,23 +240,65 @@ def delete_round(request: cwa_request.Request) -> Answer:
             if session.current_round in remaining:
                 current = session.current_round
             else:
-                cwa_session.save_session(
-                    folder, replace(session, current_round=current)
-                )
+                try:
+                    cwa_session.save_session(
+                        folder, replace(session, current_round=current)
+                    )
+                except cwa_errors.RequestError as exc:
+                    warnings.append(
+                        f"could not save current_round to {cwa_session.SESSION_FILE}: {exc}"
+                    )
     return Answer(
         exit=_EXIT_OK,
         report=f"deleted round {number}\n",
         result={"rounds": remaining, "current_round": current},
+        warnings=tuple(warnings),
     )
 
 
-def _unique_backup_name(folder: Path) -> str:
-    """Return an unused backup filename for a malformed `session.json`."""
+def _unique_backup_name(folder: Path, filename: str = cwa_session.SESSION_FILE) -> str:
+    """Return an unused backup filename for a malformed project file."""
     for index in range(1, _MAX_BACKUP_SUFFIX + 1):
-        name = "session.json.bak" if index == 1 else f"session.json.bak-{index}"
+        name = f"{filename}.bak" if index == 1 else f"{filename}.bak-{index}"
         if not os.path.lexists(folder / name):
             return name
     raise cwa_errors.RequestError(f"could not pick a backup filename in {folder}")
+
+
+def _preserve_shape(folder: Path) -> tuple[tuple[str, ...], str | None]:
+    """Adopt a valid `shape.txt`, or back up a malformed one before reset."""
+    shape_path = folder / cwa_session.SHAPE_FILE
+    if not os.path.lexists(shape_path) or cwa_paths.is_link(shape_path):
+        return (), None
+    cwa_paths.inside(folder, Path(cwa_session.SHAPE_FILE))
+    try:
+        raw, st_size = cwa_paths.read_verified_bytes(
+            shape_path, cw_input.MAX_INPUT_BYTES
+        )
+    except OSError as exc:
+        raise cwa_errors.RequestError(
+            f"could not read {cwa_session.SHAPE_FILE}: {exc}"
+        ) from exc
+    if st_size > cw_input.MAX_INPUT_BYTES or len(raw) > cw_input.MAX_INPUT_BYTES:
+        raise cwa_errors.RequestError(
+            f"{cwa_session.SHAPE_FILE} exceeds the maximum size for backup"
+        )
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        rows: tuple[str, ...] = ()
+    else:
+        rows = tuple(
+            line.rstrip()
+            for line in cw_input.editor_lines(text)
+            if not line.startswith("#")
+        )
+    if rows and not cwa_session.mask_problems(rows):
+        return rows, None
+    shape_backup = _unique_backup_name(folder, cwa_session.SHAPE_FILE)
+    backup_path = cwa_paths.inside(folder, Path(shape_backup))
+    cwa_bank_extras.write_bytes_atomically(backup_path, raw)
+    return (), shape_backup
 
 
 def reset_session(request: cwa_request.Request) -> Answer:
@@ -286,20 +329,27 @@ def reset_session(request: cwa_request.Request) -> Answer:
         backup_name = _unique_backup_name(folder)
         backup_path = cwa_paths.inside(folder, Path(backup_name))
         cwa_bank_extras.write_bytes_atomically(backup_path, raw)
+    preserved_mask, shape_backup = _preserve_shape(folder)
     rounds = cwa_session.round_numbers(folder)
-    fresh = replace(cwa_schema.default_session(), current_round=max(rounds, default=0))
+    fresh = replace(
+        cwa_schema.default_session(),
+        mask=preserved_mask,
+        current_round=max(rounds, default=0),
+    )
     problems = cwa_session.save_session(folder, fresh)
+    backups = [name for name in (backup_name, shape_backup) if name]
     return Answer(
         exit=_EXIT_OK,
         report=(
             f"reset {cwa_session.SESSION_FILE}"
-            + (f" (backup: {backup_name})" if backup_name else "")
+            + (f" (backup: {', '.join(backups)})" if backups else "")
             + "\n"
         ),
         result={
             "session": cwa_schema.session_to_json(fresh),
             "rounds": rounds,
             "backup": backup_name,
+            "shape_backup": shape_backup,
             "mask_errors": [
                 {"line": problem.line, "reason": problem.reason} for problem in problems
             ],

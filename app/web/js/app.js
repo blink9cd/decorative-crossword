@@ -151,6 +151,8 @@ export function startApp(doc, win, options = {}) {
   // Bumped whenever the open project changes, so a reply to a request made
   // for an earlier project (or an earlier opening of this one) is dropped.
   let projectEpoch = 0;
+  // True while an oversized mask was omitted by open-project and not yet replaced.
+  let maskOmitted = false;
 
   /**
    * `call` with a bridge failure reported in the status line; null then.
@@ -181,6 +183,7 @@ export function startApp(doc, win, options = {}) {
     const reply = await ask("save-session", {
       folder: state.folder,
       session: state.session,
+      ...(maskOmitted ? { preserve_mask: true } : {}),
     });
     if (reply === null || epoch !== projectEpoch) {
       return;
@@ -232,11 +235,15 @@ export function startApp(doc, win, options = {}) {
   const mask = mountMaskEditor(
     doc,
     els.mask,
-    (next) => commit({ mask: [...next] }),
+    (next) => {
+      maskOmitted = false;
+      commit({ mask: [...next] });
+    },
     { onImport: importMaskFile },
   );
   const pins = mountPins(doc, els.pins, {
     armPick: (chosen) => mask.armPick(chosen),
+    cancelPick: () => mask.cancelPick(),
     hasGrid: () => mask.hasGrid(),
     onChange: (next) => {
       mask.setPins(next);
@@ -262,6 +269,7 @@ export function startApp(doc, win, options = {}) {
     commit,
     say,
     epoch: () => projectEpoch,
+    isMaskOmitted: () => maskOmitted,
     mask,
     pinMessage: els.pins.message,
     confirm: (message, acceptLabel) => confirmDialog.ask(message, acceptLabel),
@@ -275,11 +283,12 @@ export function startApp(doc, win, options = {}) {
   /**
    * Show a project the backend answered with.
    * @param {string} folder
-   * @param {{session: Session, rounds?: number[],
+   * @param {{session: Session, rounds?: number[], mask_omitted?: boolean,
    *   mask_errors?: Array<{line: number | null, reason: string}>}} result
    */
   function showProject(folder, result) {
     projectEpoch += 1;
+    maskOmitted = Boolean(result.mask_omitted);
     state.folder = folder;
     state.session = result.session;
     state.rounds = result.rounds ?? [];
@@ -293,24 +302,49 @@ export function startApp(doc, win, options = {}) {
     panels.showProject();
   }
 
+  let choosingProject = false;
+  let openRequest = 0;
+
+  /** Whether either inline editor has unsaved edits. */
+  function hasUnsavedEdits() {
+    return banks.dirtyBank() !== null || panels.dirtyList();
+  }
+
+  /** Confirm leaving any dirty bank or list editor, returning false if canceled or changed. */
+  async function confirmLeaveUnchanged() {
+    const epoch = projectEpoch;
+    if (!(await banks.confirmLeave()) || epoch !== projectEpoch) {
+      return false;
+    }
+    return (await panels.confirmLeave()) && epoch === projectEpoch;
+  }
+
   /** Ask for a folder, then run `action` on it; "new-project" or "open-project". */
   async function chooseProject(action) {
-    if (confirmDialog.isOpen()) {
+    if (confirmDialog.isOpen() || choosingProject) {
       return;
     }
-    saver.flush();
-    const chosen = await ask("choose-folder", {});
-    if (chosen === null || chosen.path === null) {
-      return;
-    }
-    if (!(await banks.confirmLeave())) {
-      return;
+    choosingProject = true;
+    /** @type {string} */
+    let folder;
+    try {
+      saver.flush();
+      const chosen = await ask("choose-folder", {});
+      if (chosen === null || chosen.path === null) {
+        return;
+      }
+      if (hasUnsavedEdits() && !(await confirmLeaveUnchanged())) {
+        return;
+      }
+      folder = chosen.path;
+    } finally {
+      choosingProject = false;
     }
     // A run belongs to the project it was started in: leaving that project
     // stops it, so it writes no round behind the next one or holds it busy.
     // A chooser closed without a folder leaves the project, and its run, open.
     panels.runs.stop();
-    await openFolder(action, chosen.path);
+    await openFolder(action, folder);
   }
 
   /**
@@ -319,8 +353,10 @@ export function startApp(doc, win, options = {}) {
    * @param {string} folder
    */
   async function openFolder(action, folder) {
+    openRequest += 1;
+    const req = openRequest;
     const reply = await ask(action, { folder });
-    if (reply === null) {
+    if (reply === null || req !== openRequest) {
       return;
     }
     if (reply.exit !== 0) {
@@ -333,7 +369,7 @@ export function startApp(doc, win, options = {}) {
           `${reply.report.trim()}\n\nBack up session.json and reset it to defaults?`,
           "Reset session",
         );
-        if (epoch !== projectEpoch) {
+        if (epoch !== projectEpoch || req !== openRequest) {
           return;
         }
         if (!confirmed) {
@@ -341,7 +377,11 @@ export function startApp(doc, win, options = {}) {
           return;
         }
         const resetReply = await ask("reset-session", { folder });
-        if (resetReply === null || epoch !== projectEpoch) {
+        if (
+          resetReply === null ||
+          epoch !== projectEpoch ||
+          req !== openRequest
+        ) {
           return;
         }
         if (resetReply.exit !== 0) {
@@ -350,11 +390,13 @@ export function startApp(doc, win, options = {}) {
         }
         showProject(folder, resetReply.result);
         ask("open-recent", { path: folder });
+        const backups = [
+          resetReply.result.backup,
+          resetReply.result.shape_backup,
+        ].filter(Boolean);
         say(
           `Reset session for ${folderName(folder)}` +
-            (resetReply.result.backup
-              ? ` (backup: ${resetReply.result.backup}).`
-              : "."),
+            (backups.length > 0 ? ` (backup: ${backups.join(", ")}).` : "."),
         );
         return;
       }
@@ -376,12 +418,14 @@ export function startApp(doc, win, options = {}) {
   }
 
   async function closeProject() {
-    if (!(await banks.confirmLeave())) {
+    if (hasUnsavedEdits() && !(await confirmLeaveUnchanged())) {
       return;
     }
     saver.flush();
     panels.runs.stop();
+    openRequest += 1;
     projectEpoch += 1;
+    maskOmitted = false;
     state.folder = null;
     state.session = null;
     state.rounds = [];
@@ -401,7 +445,7 @@ export function startApp(doc, win, options = {}) {
     new: () => chooseProject("new-project"),
     open: () => chooseProject("open-project"),
     close: () => {
-      if (confirmDialog.isOpen()) {
+      if (confirmDialog.isOpen() || choosingProject) {
         return;
       }
       closeProject();
@@ -413,10 +457,10 @@ export function startApp(doc, win, options = {}) {
       panels.exportSvg();
     },
     "open-recent": async (message) => {
-      if (confirmDialog.isOpen()) {
+      if (confirmDialog.isOpen() || choosingProject) {
         return;
       }
-      if (!(await banks.confirmLeave())) {
+      if (hasUnsavedEdits() && !(await confirmLeaveUnchanged())) {
         return;
       }
       saver.flush();

@@ -63,6 +63,7 @@ _RESERVED_NAMES = (
 )
 _RESERVED_PROJECT_FILES = frozenset(name.casefold() for name in _RESERVED_NAMES)
 _ROUNDS_DIR_FOLDED = cwa_session.ROUNDS_DIR.casefold()
+_REPORTS_DIR_FOLDED = cwa_session.REPORT_DIR.casefold()
 
 
 def required(value: _V | None, name: str) -> _V:
@@ -93,10 +94,11 @@ def _same_file(first: Path, second: Path) -> bool:
         return False
 
 
-def _matches_reserved(folder: Path, resolved: Path) -> bool:
+def matches_reserved(folder: Path, resolved: Path) -> bool:
     """Whether `resolved` or any ancestor inside `folder` shares a reserved inode."""
     targets = tuple(
-        folder / name for name in (*_RESERVED_NAMES, cwa_session.ROUNDS_DIR)
+        folder / name
+        for name in (*_RESERVED_NAMES, cwa_session.ROUNDS_DIR, cwa_session.REPORT_DIR)
     )
     parts = resolved.relative_to(folder).parts
     candidates = tuple(folder.joinpath(*parts[:i]) for i in range(1, len(parts) + 1))
@@ -122,12 +124,12 @@ def editable_bank_path(folder: Path, bank: str) -> Path:
         )
     relative = resolved.relative_to(folder)
     if (
-        relative.parts[0].casefold() == _ROUNDS_DIR_FOLDED
+        relative.parts[0].casefold() in (_ROUNDS_DIR_FOLDED, _REPORTS_DIR_FOLDED)
         or (
             len(relative.parts) == 1
             and relative.name.casefold() in _RESERVED_PROJECT_FILES
         )
-        or _matches_reserved(folder, resolved)
+        or matches_reserved(folder, resolved)
     ):
         raise cwa_errors.RequestError(f"{bank} is a project file, not a word bank")
     if resolved.suffix.lower() != ".json":
@@ -273,7 +275,7 @@ def save_bank(request: cwa_request.Request) -> Answer:
     bank = required(request.bank, "bank")
     text = required(request.text, "text")
     path = editable_bank_path(folder, bank)
-    if not path.is_file():
+    if not cwa_paths.is_file_checked(path, bank):
         raise cwa_errors.RequestError(f"{bank} is not a bank file")
     if request.chunk_id is None:
         if request.chunk_index is not None or request.done is not None:
@@ -345,14 +347,14 @@ def _load_import_target(
 ):
     """Prepare `(themes_raw, entries_raw, seen_grid, declared)` for creation or merge."""
     if create:
-        if path.exists() or path.is_symlink():
+        if cwa_paths.exists_or_link_checked(path, bank):
             return refused(
                 f"{bank} already exists; choose a new filename or import into the existing bank"
             )
-        if not path.parent.is_dir():
+        if not cwa_paths.is_dir_checked(path.parent, bank):
             raise cwa_errors.RequestError(f"parent folder for {bank} does not exist")
         return {}, [], set(), None
-    if not path.is_file():
+    if not cwa_paths.is_file_checked(path, bank):
         raise cwa_errors.RequestError(f"{bank} is not a bank file")
     import cwa_bank_extras
 

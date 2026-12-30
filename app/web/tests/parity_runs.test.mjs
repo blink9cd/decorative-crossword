@@ -13,6 +13,7 @@ import {
 import { mountPins } from "../js/ui_pins.js";
 import { refusalOption } from "../js/ui_run.js";
 import {
+  deferred,
   fakeShell,
   fakeTimers,
   loadPage,
@@ -35,7 +36,7 @@ const envelope = (action, result, exit = 0, report = "", warnings = []) => ({
   result,
 });
 
-function startWith(overrides = {}) {
+function startWith(overrides = {}, options = {}) {
   const win = loadPage();
   const posted = fakeShell(win, {
     "choose-folder": () => ({ path: FOLDER }),
@@ -60,7 +61,7 @@ function startWith(overrides = {}) {
     cancel: () => ({}),
     ...overrides,
   });
-  const app = startApp(win.document, win, { timers: fakeTimers() });
+  const app = startApp(win.document, win, { timers: fakeTimers(), ...options });
   return { win, doc: win.document, posted, app };
 }
 
@@ -331,6 +332,7 @@ test("mask clear/import, unmasked pin, refusalOption, command mode, validation, 
   mouse(page.win, page.doc.getElementById("confirm-accept"), "click");
   await settle();
   assert.deepEqual(page.app.state.rounds, [2]);
+  assert.equal(page.doc.getElementById("round-export").disabled, true);
 
   // Malformed session reset flow.
   const resetPage = startWith({
@@ -358,4 +360,132 @@ test("mask clear/import, unmasked pin, refusalOption, command mode, validation, 
     1,
   );
   assert.equal(resetPage.app.state.folder, FOLDER);
+});
+
+test("oversized read-mask refusal leaves current mask untouched and command-line warnings surface", async () => {
+  const page = startWith({
+    "choose-file": () => ({ path: `${FOLDER}/huge.txt` }),
+    "read-mask": () =>
+      envelope(
+        "read-mask",
+        {},
+        2,
+        "the oversized mask was omitted from the reply; fix the mask file or draw a new mask\n",
+      ),
+    "command-line": () =>
+      envelope(
+        "command-line",
+        { argv: ["gaps"], text: "cw gaps" },
+        0,
+        "cw gaps\n",
+        ["skipped --mask shape.txt: round 1 is 3x3 while the mask is 2x2"],
+      ),
+  });
+  await open(page);
+  const originalMask = [...page.app.state.session.mask];
+  mouse(page.win, page.doc.getElementById("mask-import"), "click");
+  await settle();
+  assert.deepEqual(page.app.state.session.mask, originalMask);
+  assert.match(page.doc.getElementById("status").textContent, /oversized mask/);
+  assert.doesNotMatch(
+    page.doc.getElementById("status").textContent,
+    /Imported mask/,
+  );
+
+  // Command-line warnings surface on clipboard fallback (no clipboard in jsdom).
+  page.doc.getElementById("command-mode").value = "gaps";
+  mouse(page.win, page.doc.getElementById("copy-command"), "click");
+  await settle();
+  assert.match(
+    page.doc.getElementById("status").textContent,
+    /Could not copy.*skipped --mask shape\.txt/,
+  );
+
+  // Command-line warnings also surface when clipboard copy succeeds.
+  const clipPage = startWith(
+    {
+      "command-line": () =>
+        envelope(
+          "command-line",
+          { argv: ["gaps"], text: "cw gaps" },
+          0,
+          "cw gaps\n",
+          ["skipped --mask shape.txt: round 1 is 3x3 while the mask is 2x2"],
+        ),
+    },
+    {
+      clipboard: {
+        navigator: { clipboard: { writeText: async () => {} } },
+      },
+    },
+  );
+  await open(clipPage);
+  clipPage.doc.getElementById("command-mode").value = "gaps";
+  mouse(clipPage.win, clipPage.doc.getElementById("copy-command"), "click");
+  await settle();
+  assert.equal(
+    clipPage.doc.getElementById("status").textContent,
+    "Copied the command line. skipped --mask shape.txt: round 1 is 3x3 while the mask is 2x2",
+  );
+  assert.ok(clipPage.posted.some((m) => m.action === "command-line"));
+});
+
+test("overlapping Copy command clicks keep each call's warnings isolated", async () => {
+  const firstWrite = deferred();
+  const secondWrite = deferred();
+  let writeCount = 0;
+  const page = startWith(
+    {
+      "command-line": (req) =>
+        req.mode === "gaps"
+          ? envelope(
+              "command-line",
+              { argv: ["gaps"], text: "cw gaps" },
+              0,
+              "",
+              ["warning-one"],
+            )
+          : envelope(
+              "command-line",
+              { argv: ["shade"], text: "cw shade" },
+              0,
+              "",
+              ["warning-two"],
+            ),
+    },
+    {
+      clipboard: {
+        navigator: {
+          clipboard: {
+            writeText: async () => {
+              writeCount += 1;
+              await (writeCount === 1
+                ? firstWrite.promise
+                : secondWrite.promise);
+            },
+          },
+        },
+      },
+    },
+  );
+  await open(page);
+  page.doc.getElementById("command-mode").value = "gaps";
+  mouse(page.win, page.doc.getElementById("copy-command"), "click");
+  page.doc.getElementById("command-mode").value = "shade";
+  mouse(page.win, page.doc.getElementById("copy-command"), "click");
+  await settle();
+  // Second click's command-line reply has already resolved before first write completes.
+  secondWrite.resolve();
+  await settle();
+  const secondStatus = page.doc.getElementById("status").textContent;
+  firstWrite.resolve();
+  await settle();
+  const firstStatus = page.doc.getElementById("status").textContent;
+  assert.deepEqual(
+    [secondStatus, firstStatus],
+    [
+      "Copied the command line. warning-two",
+      "Copied the command line. warning-one",
+    ],
+  );
 });

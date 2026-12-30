@@ -469,3 +469,24 @@ test("in-flight dirty edit keeps editor open with warning when import finishes",
     /unsaved edits/i,
   );
 });
+
+test("addBank deduplicates Windows case variants", async () => {
+  const page = started({
+    "choose-folder": () => ({ path: "C:\\Work\\Proj" }),
+    "open-project": () =>
+      envelope("open-project", {
+        session: { ...SAMPLE, banks: ["Banks\\Theme.json"] },
+        rounds: [],
+        adopted: false,
+      }),
+    "choose-file": () => ({ path: "C:\\Work\\Proj\\banks\\theme.json" }),
+  });
+  await openProject(page);
+  mouse(page.win, page.doc.getElementById("bank-add"), "click");
+  await settle();
+  assert.match(
+    page.doc.getElementById("status").textContent,
+    /already in the bank list/,
+  );
+  assert.deepEqual(page.app.state.session.banks, ["Banks\\Theme.json"]);
+});

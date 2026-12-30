@@ -17,9 +17,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cwa_fixtures as fx  # noqa: E402 - bootstraps every import below
 
-import cwa_envelope  # noqa: E402 - on sys.path once the fixtures are imported
+import cwa_bank_actions  # noqa: E402 - on sys.path once the fixtures are imported
+import cwa_envelope  # noqa: E402 - same bootstrap
 import cwa_errors  # noqa: E402 - same bootstrap
 import cwa_file_actions as file_actions  # noqa: E402 - same bootstrap
+import cwa_paths  # noqa: E402 - same bootstrap
 import cwa_request  # noqa: E402 - same bootstrap
 import cwa_run_actions as run  # noqa: E402 - same bootstrap
 import cwa_schema  # noqa: E402 - same bootstrap
@@ -288,12 +290,9 @@ class TestMaskParity(fx.FolderCase):
             oversize = file_actions.read_mask(
                 _request("read-mask", folder=folder, path="heart.txt")
             )
-        self.assertEqual(oversize.exit, 0)
-        self.assertEqual(oversize.result["rows"], [])
-        self.assertTrue(oversize.result["mask_errors"])
-        errors = oversize.result["mask_errors"]
-        assert isinstance(errors, list)
-        self.assertIn("oversized", str(errors[0]["reason"]))
+        self.assertEqual(oversize.exit, 2)
+        self.assertEqual(oversize.result, {})
+        self.assertIn("oversized", oversize.report)
 
     def test_save_session_removes_shape_txt_when_mask_is_cleared(self) -> None:
         folder = self.project()
@@ -317,6 +316,27 @@ class TestMaskParity(fx.FolderCase):
         self.assertTrue(
             any("skipped --mask" in w for w in gaps.warnings), gaps.warnings
         )
+
+    def test_editable_list_refuses_symlink_ancestor_and_reserved_ancestor_inode(
+        self,
+    ) -> None:
+        folder = self.project()
+        real_dir = folder / "real_lists"
+        real_dir.mkdir()
+        (real_dir / "words.txt").write_text("ALPHA\n", encoding="utf-8", newline="\n")
+        (folder / "link_lists").symlink_to(real_dir, target_is_directory=True)
+        with self.assertRaisesRegex(cwa_errors.RequestError, "link"):
+            file_actions.editable_list_path(folder, "link_lists/words.txt")
+        # Direct helper check when candidate is outside folder (non-relative).
+        outside = self.root / "outside.txt"
+        outside.write_text("X\n", encoding="utf-8", newline="\n")
+        self.assertFalse(cwa_paths.has_link_component(folder, outside))
+        # Ancestor sharing a reserved inode (e.g. rounds/ via mocked matches_reserved).
+        with (
+            mock.patch.object(cwa_bank_actions, "matches_reserved", return_value=True),
+            self.assertRaisesRegex(cwa_errors.RequestError, "project file"),
+        ):
+            file_actions.editable_list_path(folder, "real_lists/words.txt")
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point
